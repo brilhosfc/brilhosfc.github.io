@@ -6,7 +6,9 @@ import { telaLista, ROTAS_ADMIN_LISTA } from './lista.js';
 
 import { carregarMinhaFoto } from './fotos.js';
 
-const ROTAS_ADMIN = { ...ROTAS_ADMIN_FIN, ...ROTAS_ADMIN_LISTA };
+import { ROTAS_ADMIN_SUMULA } from './sumula.js';
+
+const ROTAS_ADMIN = { ...ROTAS_ADMIN_FIN, ...ROTAS_ADMIN_LISTA, ...ROTAS_ADMIN_SUMULA };
 
 const conteudo = document.getElementById('conteudo');
 const botaoConta = document.getElementById('botao-conta');

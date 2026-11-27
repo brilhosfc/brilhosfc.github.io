@@ -183,7 +183,7 @@ export async function minhaSituacao(ctx, alvo) {
 }
 
 // ---------- Diretoria ----------
-const ABAS = [['', 'Contas'], ['lista', 'Lista do dia'], ['calendario', 'Calendário'], ['comprovantes', 'Comprovantes'], ['cobrancas', 'Cobranças'], ['lancamentos', 'Despesas e entradas'], ['config', 'Pix e valores']];
+const ABAS = [['', 'Contas'], ['lista', 'Lista do dia'], ['sumula', 'Súmula'], ['calendario', 'Calendário'], ['comprovantes', 'Comprovantes'], ['cobrancas', 'Cobranças'], ['lancamentos', 'Despesas e entradas'], ['config', 'Pix e valores']];
 export function abasAdmin(atual) {
   return `<nav class="abas" aria-label="Áreas da diretoria">${ABAS.map(([k, t]) => `<a href="#/admin${k ? `/${k}` : ''}" ${k === atual ? 'aria-current="page"' : ''}>${t}</a>`).join('')}</nav>`;
 }

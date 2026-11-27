@@ -296,3 +296,33 @@ h3 { font-size: 1.15rem; margin: 1.5rem 0 .5rem; }
 .ajuste-foto input[type=range] { width: 100%; min-height: 32px; padding: 0; border: 0; }
 /* Foto do vencedor: já sai recortada em 3:2, então aparece inteira */
 .foto-rodada img { max-height: none; aspect-ratio: 3 / 2; object-fit: cover; }
+
+/* ---------- Fase 6: súmula ---------- */
+.sumula-placar { display: grid; grid-template-columns: 1fr auto 1fr; gap: .5rem; align-items: start; border: 2px solid var(--preto); padding: .75rem; margin-bottom: .5rem; }
+.sumula-placar .lado { display: flex; flex-direction: column; align-items: center; gap: .4rem; }
+.sumula-placar select { width: 100%; }
+.sumula-placar .x { align-self: center; font-family: var(--fonte-titulo); font-weight: 800; font-size: 1.6rem; }
+.gols-grande { font-family: var(--fonte-titulo); font-style: italic; font-weight: 800; font-size: 3rem; line-height: 1; }
+.sumula-edit { list-style: none; padding: 0; margin: 0 0 1.5rem; }
+.sj { border-bottom: 1px solid var(--linha); padding: .55rem 0; }
+.sj-A { border-left: 6px solid var(--grafico-bordo); padding-left: .5rem; }
+.sj-B { border-left: 6px solid var(--grafico-azul); padding-left: .5rem; }
+.sj-P { border-left: 6px dashed #9E9E9E; padding-left: .5rem; }
+.sj-F { opacity: .75; }
+.sj-topo { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .75rem; }
+.sj-nome { flex: 1 1 9rem; font-weight: 700; }
+.seg { display: inline-flex; border: 1px solid #9E9E9E; border-radius: var(--raio); overflow: hidden; }
+.seg button { border: 0; border-right: 1px solid #9E9E9E; background: var(--branco); padding: .35rem .55rem; min-height: 38px; font: 600 .85rem var(--fonte-texto); cursor: pointer; }
+.seg button:last-child { border-right: 0; }
+.seg button[aria-pressed="true"] { background: var(--preto); color: var(--branco); }
+.sj-dados { display: flex; flex-wrap: wrap; gap: .4rem .9rem; margin-top: .45rem; align-items: center; }
+.stepper { display: inline-flex; align-items: center; gap: .25rem; }
+.stepper .rot { font-size: .85rem; color: var(--texto-suave); margin-right: .15rem; }
+.stepper button { width: 34px; height: 34px; border: 1px solid #9E9E9E; border-radius: 4px; background: var(--branco); font-size: 1.1rem; cursor: pointer; }
+.stepper output { min-width: 1.4rem; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; }
+.chk { display: inline-flex; align-items: center; gap: .3rem; font-weight: 500; margin: 0; }
+.chk input { width: 1.2rem; height: 1.2rem; min-height: 0; }
+.salvar-sumula { margin: 1rem 0 1.5rem; }
+.historico { padding-left: 1rem; }
+.historico > li { margin-bottom: .6rem; }
+.sj-A, .sj-B { border-left-color: var(--cor-lado, #555); }

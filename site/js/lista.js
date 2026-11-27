@@ -169,6 +169,7 @@ async function adminLista(ctx, mensagem = '') {
     <form class="filtros"><label>Pelada<select data-rod>${rods.map((x) => `<option value="${x.id}" ${x.id === r.id ? 'selected' : ''}>${esc(titulo(x))}</option>`).join('')}</select></label></form>
     <p class="acoes-linha">
       ${meuId && !euNaLista ? '<button class="botao botao-pequeno" data-eu>Colocar meu nome</button>' : ''}
+      <a class="botao botao-secundario botao-pequeno" href="#/admin/sumula/${r.id}">Lançar súmula</a>
       <button class="botao botao-secundario botao-pequeno" data-cancelar-pelada>Cancelar esta pelada</button>
     </p>
     <p>${lista.filter((i) => i.papel === 'linha' && i.posicao === 'vaga').length} na lista, ${lista.filter((i) => i.posicao === 'reserva').length} na reserva, ${lista.filter((i) => i.papel === 'goleiro').length} goleiros.
