@@ -1,5 +1,6 @@
 // Brilhos F.C. — app (fase 1: login, conta e admin de contas)
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
+import { ROTAS_PUBLICAS } from './publico.js';
 
 const conteudo = document.getElementById('conteudo');
 const botaoConta = document.getElementById('botao-conta');
@@ -81,8 +82,10 @@ function atualizarNavegacao() {
   document.querySelectorAll('[data-logado]').forEach((a) => { a.hidden = !logado; });
   document.querySelectorAll('[data-diretoria]').forEach((a) => { a.hidden = !diretoria; });
   const rota = rotaAtual();
+  const [base] = baseDaRota(rota);
+  const secao = { '/rodada': '/rodadas', '/jogador': '/jogadores' }[base] || base;
   document.querySelectorAll('.secoes a').forEach((a) => {
-    if (a.getAttribute('href') === '#' + rota) a.setAttribute('aria-current', 'page');
+    if (a.getAttribute('href') === '#' + secao) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   });
 }
@@ -376,12 +379,33 @@ async function acaoAdmin(botao) {
 }
 
 // ---------- roteamento ----------
-const ROTAS = { '/': telaInicio, '/entrar': () => telaEntrar(), '/conta': telaConta, '/admin': () => telaAdmin() };
+const ROTAS = { '/entrar': () => telaEntrar(), '/conta': telaConta, '/admin': () => telaAdmin() };
+
+function baseDaRota(rota) {
+  const m = rota.match(/^(\/[^/]*)(?:\/(.*))?$/);
+  return m ? [m[1], m[2]] : ['/', undefined];
+}
+
+async function telaPublica(tela, param) {
+  render('<p class="ajuda">Carregando…</p>', false);
+  const ctx = { sb: estado.sb, el: conteudo, logado: Boolean(estado.sessao), redesenhar: mostrar };
+  try {
+    await tela(ctx, param);
+    conteudo.focus({ preventScroll: true });
+  } catch (erro) {
+    console.error(erro);
+    render(aviso('erro', `Não consegui carregar os dados. ${mensagemErro(erro)}`));
+  }
+}
 
 function mostrar() {
   atualizarNavegacao();
   if (estado.carregando) return;
-  (ROTAS[rotaAtual()] || telaInicio)();
+  const rota = rotaAtual();
+  if (ROTAS[rota]) { ROTAS[rota](); return; }
+  const [base, param] = baseDaRota(rota);
+  if (estado.sb && ROTAS_PUBLICAS[base]) { telaPublica(ROTAS_PUBLICAS[base], param); return; }
+  telaInicio();
 }
 
 async function iniciar() {
