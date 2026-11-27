@@ -1,6 +1,7 @@
 // Brilhos F.C. — app (fase 1: login, conta e admin de contas)
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
 import { ROTAS_PUBLICAS } from './publico.js';
+import { telaPagar, minhaSituacao, abasAdmin, ROTAS_ADMIN_FIN } from './financeiro.js';
 
 const conteudo = document.getElementById('conteudo');
 const botaoConta = document.getElementById('botao-conta');
@@ -218,9 +219,15 @@ function telaConta() {
     <h1>Minha conta</h1>
     <p class="ajuda">${esc(p.email)}</p>
     ${situacao}
+    <div data-situacao></div>
     <button class="botao botao-secundario" id="sair">Sair</button>
   `);
   document.getElementById('sair').addEventListener('click', sair);
+  if (p.papel !== 'pendente' && p.jogador_id) {
+    const alvo = conteudo.querySelector('[data-situacao]');
+    alvo.innerHTML = '<p class="ajuda">Carregando sua situação…</p>';
+    minhaSituacao(contexto(), alvo).catch((e) => { alvo.innerHTML = aviso('erro', mensagemErro(e)); });
+  }
 }
 
 async function sair() {
@@ -301,6 +308,7 @@ async function telaAdmin(mensagem = '') {
   const ativos = perfisR.data.filter((p) => p.papel !== 'pendente');
   render(`
     <h1>Contas</h1>
+    ${abasAdmin('')}
     ${mensagem}
     <p class="ajuda">A lista de jogadores mostra só mensalistas e goleiros. Quem nunca jogou: escolha "Jogador novo" e escreva o nome.</p>
     <h2>Aguardando aprovação (${pendentes.length})</h2>
@@ -386,9 +394,16 @@ function baseDaRota(rota) {
   return m ? [m[1], m[2]] : ['/', undefined];
 }
 
-async function telaPublica(tela, param) {
+function contexto(extra = {}) {
+  return {
+    sb: estado.sb, el: conteudo, logado: Boolean(estado.sessao), sessao: estado.sessao,
+    perfil: estado.perfil, redesenhar: mostrar, ...extra,
+  };
+}
+
+async function telaPublica(tela, param, extra = {}) {
   render('<p class="ajuda">Carregando…</p>', false);
-  const ctx = { sb: estado.sb, el: conteudo, logado: Boolean(estado.sessao), redesenhar: mostrar };
+  const ctx = contexto(extra);
   try {
     await tela(ctx, param);
     conteudo.focus({ preventScroll: true });
@@ -404,6 +419,13 @@ function mostrar() {
   const rota = rotaAtual();
   if (ROTAS[rota]) { ROTAS[rota](); return; }
   const [base, param] = baseDaRota(rota);
+  if (estado.sb && base === '/pagar') { telaPublica(telaPagar); return; }
+  if (estado.sb && base === '/admin' && param) {
+    const [sub, param2] = param.split('/');
+    if (!estado.sessao) { irPara('/entrar'); return; }
+    if (estado.perfil?.papel !== 'diretoria') { render(`<h1>Admin</h1>${aviso('erro', 'Esta área é só da diretoria.')}`); return; }
+    if (ROTAS_ADMIN_FIN[sub]) { telaPublica(ROTAS_ADMIN_FIN[sub], undefined, { param2 }); return; }
+  }
   if (estado.sb && ROTAS_PUBLICAS[base]) { telaPublica(ROTAS_PUBLICAS[base], param); return; }
   telaInicio();
 }
