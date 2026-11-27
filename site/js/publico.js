@@ -6,6 +6,7 @@ import {
 } from './dados.js';
 import { cartaoProxima } from './lista.js';
 import { urlFoto, formFotoRodada } from './fotos.js';
+import { graficoBarras, graficoLinha, barrasHorizontais, ativarGraficos } from './graficos.js';
 
 const capitao = (d, r, lado) => {
   const p = r.part.find((x) => x.lado === lado && x.capitao);
@@ -291,11 +292,155 @@ async function telaCaixa(ctx) {
     ${c.aReceber.length ? tabela('Valores a receber', [['Tipo'], ['Valor', 1], ['Pessoas', 1]],
       c.aReceber.map((r) => `<tr>${td(nomes[r.tipo] || r.tipo)}${td(dinheiro(r.valor), 1)}${td(r.pessoas, 1)}</tr>`)) : '<p>Nada a receber.</p>'}
     <p class="ajuda">Só totais, sem nomes. Cada peladeiro vê a própria situação em "Minha conta".
-    O financeiro de 2026 (temporada de teste) não foi importado; o caixa começa a valer em 2027.</p>`;
+    O financeiro de 2026 (temporada de teste) não foi importado; o caixa começa a valer em 2027.</p>
+    <h2>Gráficos do caixa</h2><div data-graficos-caixa><p class="ajuda">Carregando…</p></div>`;
+
+  const [mov, rec] = await Promise.all([
+    ctx.sb.from('v_movimento_mensal_publico').select('mes, tipo, categoria, valor').order('mes'),
+    ctx.sb.from('v_a_receber_mensal').select('mes, valor, pessoas').order('mes'),
+  ]);
+  const alvo = ctx.el.querySelector('[data-graficos-caixa]');
+  if (mov.error || rec.error) { alvo.innerHTML = '<p class="ajuda">Não consegui carregar os gráficos.</p>'; return; }
+  const mesTxt = (iso) => `${MESES[Number(iso.slice(5, 7)) - 1].slice(0, 3)}/${iso.slice(2, 4)}`;
+  const porMesSaldo = new Map();
+  for (const m of mov.data) porMesSaldo.set(m.mes, (porMesSaldo.get(m.mes) || 0) + (m.tipo === 'entrada' ? 1 : -1) * Number(m.valor));
+  let acumulado = 0;
+  const saldo = [...porMesSaldo.keys()].sort().map((k) => { acumulado += porMesSaldo.get(k); return { rotulo: mesTxt(k), valor: acumulado, dica: `${mesTxt(k)}: saldo ${dinheiro(acumulado)}` }; });
+  const somaCat = (tipo, nomesCat) => {
+    const s = new Map();
+    for (const m of mov.data.filter((x) => x.tipo === tipo)) s.set(m.categoria, (s.get(m.categoria) || 0) + Number(m.valor));
+    return [...s.entries()].sort((a, b) => b[1] - a[1]).map(([k, v]) => ({ rotulo: nomesCat[k] || k, valor: v }));
+  };
+  const CAT = { pagamentos: 'Pagamentos', patrocinio: 'Patrocínio', venda_uniforme: 'Venda de uniforme', outro: 'Outro', campo: 'Campo', arbitro: 'Árbitro', bola: 'Bola', gelo_agua: 'Gelo/água', cerveja: 'Cerveja', uniforme: 'Uniforme', reparo: 'Reparo' };
+  const receber = rec.data.map((r) => ({ rotulo: mesTxt(r.mes), valor: Number(r.valor), dica: `${mesTxt(r.mes)}: ${dinheiro(r.valor)} de ${r.pessoas} pessoa(s)` }));
+  alvo.innerHTML = `
+    ${graficoLinha({ titulo: 'Evolução do saldo (fim de cada mês)', dados: saldo, cor: COR_AZUL, formato: (v) => dinheiro(v).replace(',00', '') })}
+    <div class="duas-colunas">
+      ${barrasHorizontais({ titulo: 'Entradas por categoria', dados: somaCat('entrada', CAT), cor: COR_AZUL, formato: dinheiro })}
+      ${barrasHorizontais({ titulo: 'Saídas por categoria', dados: somaCat('saida', CAT), cor: COR_BORDO, formato: dinheiro })}
+    </div>
+    ${graficoBarras({ titulo: 'Total a receber por mês (vencido)', dados: receber, cor: COR_AZUL, formato: (v) => dinheiro(v).replace(',00', '') })}`;
+  ativarGraficos(alvo);
+}
+
+// ---------- Estatísticas ----------
+const COR_AZUL = '#2B4C9A';
+const COR_BORDO = '#B3263A';
+const COR_VERDE = '#2E9E4F';
+
+async function telaEstatisticas(ctx) {
+  const d = await preparar(ctx);
+  const filtroR = porMes();
+  const rods = d.confirmadas.filter(filtroR);
+  const s = estatisticas(d, filtroR);
+  const todos = [...s.values()];
+  const mens = todos.filter((x) => x.categoria === 'mensalista' && x.jogosMens > 0);
+
+  const assid = classificar(mens, (x) => [x.jogosMens]);
+  const caps = classificar(todos.filter((x) => x.capitao.jogos > 0), (x) => [x.capitao.v, -x.capitao.jogos]);
+
+  const artRodada = rods.slice().reverse().map((r) => {
+    const max = Math.max(0, ...r.part.map((p) => p.gols));
+    const nomes = max ? r.part.filter((p) => p.gols === max).map((p) => nomeDe(d, p.jogador_id, p.convidado_de)) : [];
+    return { r, max, nomes };
+  });
+
+  const uni = new Map();
+  for (const r of rods) {
+    for (const [lado, cod] of [['A', r.uniforme_a], ['B', r.uniforme_b]]) {
+      if (!cod) continue;
+      const u = uni.get(cod) || { cod, jogos: 0, v: 0, e: 0, d: 0, gp: 0, gc: 0 };
+      const res = resultadoDoLado(r, lado);
+      u.jogos += 1; u[res.toLowerCase()] += 1;
+      u.gp += lado === 'A' ? r.placar_a : r.placar_b; u.gc += lado === 'A' ? r.placar_b : r.placar_a;
+      uni.set(cod, u);
+    }
+  }
+
+  const goleada = rods.reduce((m, r) => (Math.abs(r.placar_a - r.placar_b) > (m ? Math.abs(m.placar_a - m.placar_b) : -1) ? r : m), null);
+  const maisGols = rods.reduce((m, r) => (r.placar_a + r.placar_b > (m ? m.placar_a + m.placar_b : -1) ? r : m), null);
+  let recordeJog = null;
+  for (const r of rods) for (const p of r.part) if (!recordeJog || p.gols > recordeJog.p.gols) recordeJog = { r, p };
+
+  const golsRodada = rods.map((r) => ({ rotulo: `R${r.numero}`, valor: r.placar_a + r.placar_b, dica: `Rodada ${r.numero} (${formatarData(r.data)}): ${r.placar_a} × ${r.placar_b}` }));
+  const media = rods.length ? (golsRodada.reduce((a, b) => a + b.valor, 0) / rods.length).toFixed(1).replace('.', ',') : '0';
+
+  ctx.el.innerHTML = `<h1>Estatísticas</h1>${barraFiltros(d)}
+    <dl class="numeros">
+      <div><dt>Rodadas</dt><dd>${rods.length}</dd></div>
+      <div><dt>Gols</dt><dd>${golsRodada.reduce((a, b) => a + b.valor, 0)}</dd></div>
+      <div><dt>Média por rodada</dt><dd>${media}</dd></div>
+    </dl>
+    ${graficoBarras({ titulo: 'Gols por rodada', dados: golsRodada, cor: COR_VERDE })}
+
+    <h2>Recordes</h2>
+    <ul class="lista-fin">
+      ${goleada ? `<li><span>Maior goleada</span><span><a href="#/rodada/${goleada.id}">R${goleada.numero}: ${goleada.placar_a} × ${goleada.placar_b}</a></span></li>` : ''}
+      ${maisGols ? `<li><span>Rodada com mais gols</span><span><a href="#/rodada/${maisGols.id}">R${maisGols.numero}: ${maisGols.placar_a + maisGols.placar_b} gols</a></span></li>` : ''}
+      ${recordeJog?.p.gols ? `<li><span>Mais gols numa rodada</span><span>${linkJogador(recordeJog.p.jogador_id, nomeDe(d, recordeJog.p.jogador_id, recordeJog.p.convidado_de))}: ${recordeJog.p.gols} (R${recordeJog.r.numero})</span></li>` : ''}
+    </ul>
+
+    <h2>Assiduidade</h2><p class="ajuda">Mensalistas: rodadas com presença no período.</p>
+    ${tabela('Assiduidade', [['Pos.', 1], ['Jogador'], ['Presenças', 1], ['%', 1]],
+      assid.map((x) => `<tr>${td(`${x.pos}º`, 1)}${td(linkJogador(x.id, x.nome))}${td(x.jogosMens, 1)}${td(`${Math.round((x.jogosMens / (rods.length || 1)) * 100)}%`, 1)}</tr>`))}
+
+    <h2>Capitães</h2>
+    ${tabela('Capitães', [['Pos.', 1], ['Capitão'], ['Vitórias', 1], ['Jogos', 1], ['Vit./jogo', 1]],
+      caps.map((x) => `<tr>${td(`${x.pos}º`, 1)}${td(linkJogador(x.id, x.nome))}${td(x.capitao.v, 1)}${td(x.capitao.jogos, 1)}${td((x.capitao.v / x.capitao.jogos).toFixed(2).replace('.', ','), 1)}</tr>`))}
+
+    <h2>Desempenho por uniforme</h2>
+    ${tabela('Desempenho por uniforme', [['Uniforme'], ['J', 1], ['V', 1], ['E', 1], ['D', 1], ['Gols pró', 1], ['Gols contra', 1]],
+      [...uni.values()].sort((a, b) => b.jogos - a.jogos).map((u) => `<tr>${td(esc(d.unif.get(u.cod)?.nome || u.cod))}${td(u.jogos, 1)}${td(u.v, 1)}${td(u.e, 1)}${td(u.d, 1)}${td(u.gp, 1)}${td(u.gc, 1)}</tr>`))}
+
+    <h2>Artilheiro de cada rodada</h2>
+    ${tabela('Artilheiro de cada rodada', [['Rodada'], ['Artilheiro'], ['Gols', 1]],
+      artRodada.filter((a) => a.max > 0).map((a) => `<tr>${td(`<a href="#/rodada/${a.r.id}">R${a.r.numero}</a> · ${formatarData(a.r.data)}`)}${td(esc(a.nomes.join(', ')))}${td(a.max, 1)}</tr>`))}`;
+  ligarFiltros(ctx);
+  ativarGraficos(ctx.el);
+}
+
+// ---------- Premiação ----------
+async function telaPremiacao(ctx) {
+  const d = await preparar(ctx);
+  const s = estatisticas(d);
+  const todos = [...s.values()];
+  const total = d.confirmadas.length;
+  const t = temporadas.find((x) => x.ano === filtro.ano);
+  const mens = todos.filter((x) => x.categoria === 'mensalista' && x.jogosMens > 0);
+  const regulares = mens.filter((x) => x.jogosMens >= total / 2);
+  const gks = todos.filter((x) => x.categoria === 'goleiro' && x.gk.jogos > 0);
+  const vencedores = (lista, chave) => classificar(lista, chave).filter((x) => x.pos === 1);
+
+  const premio = (titulo, ganhadores, valor, nota = '') => {
+    if (!ganhadores.length) return '';
+    const g = ganhadores[0]; const j = d.jog.get(g.id);
+    const foto = j?.foto ? `<img class="foto-ficha" src="${esc(urlFoto(ctx.sb, j.foto))}" alt="" width="72" height="72">` : '';
+    return `<li class="premio"><div class="faixa">${esc(titulo)}</div>
+      <div class="premio-corpo">${foto}<div><p class="premio-nome">${ganhadores.map((x) => linkJogador(x.id, x.nome)).join(' e ')}</p>
+      <p class="premio-valor">${esc(valor(g))}</p>${nota ? `<p class="ajuda">${esc(nota)}</p>` : ''}</div></div></li>`;
+  };
+  const goleada = d.confirmadas.reduce((m, r) => (Math.abs(r.placar_a - r.placar_b) > (m ? Math.abs(m.placar_a - m.placar_b) : -1) ? r : m), null);
+
+  ctx.el.innerHTML = `<h1>Premiação</h1>${barraFiltros(d, { mes: false })}
+    ${t?.total_rodadas && total < t.total_rodadas ? `<p class="aviso aviso-info">Parcial: ${total} de ${t.total_rodadas} rodadas confirmadas.</p>` : ''}
+    <ol class="premios">
+      ${premio('Campeão de pontos', vencedores(mens, (x) => [x.pontosMens, x.vMens]), (x) => `${x.pontosMens} pontos em ${x.jogosMens} jogos`)}
+      ${premio('Artilheiro', vencedores(mens.filter((x) => x.golsMens > 0), (x) => [x.golsMens]), (x) => `${x.golsMens} gols`)}
+      ${premio('Melhor goleiro', vencedores(gks, (x) => [x.pontos, -x.gk.sofridos / x.gk.jogos]), (x) => `${x.pontos} pontos · ${(x.gk.sofridos / x.gk.jogos).toFixed(1).replace('.', ',')} gols sofridos por jogo`)}
+      ${premio('Muralha', vencedores(gks.filter((x) => x.gk.semSofrer > 0), (x) => [x.gk.semSofrer]), (x) => `${x.gk.semSofrer} jogo(s) sem sofrer gol`)}
+      ${premio('Mais assíduo', vencedores(mens, (x) => [x.jogosMens]), (x) => `${x.jogosMens} de ${total} rodadas`)}
+      ${premio('Melhor aproveitamento', vencedores(regulares, (x) => [aproveitamento(x.pontosMens, x.jogosMens)]), (x) => `${aproveitamento(x.pontosMens, x.jogosMens)}%`, 'Entre quem jogou pelo menos metade das rodadas.')}
+      ${premio('Capitão vencedor', vencedores(todos.filter((x) => x.capitao.v > 0), (x) => [x.capitao.v, -x.capitao.jogos]), (x) => `${x.capitao.v} vitórias em ${x.capitao.jogos} jogos como capitão`)}
+      ${premio('Disciplina', vencedores(regulares, (x) => [-(x.amarelos + 3 * x.vermelhos), x.jogosMens]), (x) => `${x.amarelos} amarelo(s), ${x.vermelhos} vermelho(s) em ${x.jogosMens} jogos`, 'Menos cartões entre quem jogou pelo menos metade das rodadas.')}
+    </ol>
+    ${goleada ? `<p>Maior goleada da temporada: <a href="#/rodada/${goleada.id}">rodada ${goleada.numero}, ${goleada.placar_a} × ${goleada.placar_b}</a>.</p>` : ''}`;
+  ligarFiltros(ctx);
 }
 
 export const ROTAS_PUBLICAS = {
   '/': telaInicio,
+  '/estatisticas': telaEstatisticas,
+  '/premiacao': telaPremiacao,
   '/rodadas': telaRodadas,
   '/rodada': telaRodada,
   '/classificacao': telaClassificacao,

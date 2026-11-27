@@ -326,3 +326,43 @@ h3 { font-size: 1.15rem; margin: 1.5rem 0 .5rem; }
 .historico { padding-left: 1rem; }
 .historico > li { margin-bottom: .6rem; }
 .sj-A, .sj-B { border-left-color: var(--cor-lado, #555); }
+
+/* ---------- Fase 7: revisão de contraste (texto normal precisa de 4,5:1) ---------- */
+:root { --st-analise: #8A6200; }
+.botao { background: var(--verde-escuro); border-color: var(--verde-escuro); }
+.botao:hover { background: #1B5E2F; border-color: #1B5E2F; }
+.botao-secundario { background: var(--branco); border-color: var(--texto); }
+.botao-secundario:hover { background: var(--fundo-suave); border-color: var(--texto); }
+.botao-claro { background: transparent; border-color: var(--branco); }
+.botao-claro:hover { background: rgba(255,255,255,.12); border-color: var(--branco); }
+.botao-google { background: var(--branco); border-color: #BDBDBD; }
+.botao-google:hover { background: var(--fundo-suave); border-color: #9E9E9E; }
+
+/* ---------- Fase 7: gráficos ---------- */
+.grafico { position: relative; margin: .5rem 0 1.5rem; }
+.grafico figcaption { font-weight: 700; margin-bottom: .35rem; }
+.grafico svg { display: block; width: 100%; max-width: 560px; height: auto; overflow: visible; }
+.grafico .grade { stroke: #E6E6E6; stroke-width: 1; }
+.grafico .base { stroke: #9E9E9E; stroke-width: 1; }
+.grafico .eixo { fill: var(--texto-suave); font-size: 10.5px; font-family: var(--fonte-texto); }
+.grafico .alvo { fill: transparent; cursor: default; }
+.grafico .alvo:focus { outline: none; fill: rgba(0,0,0,.06); }
+.grafico .mira { stroke: #9E9E9E; stroke-width: 1; stroke-dasharray: 3 3; }
+.grafico .marca { stroke: var(--branco); stroke-width: 2; }
+.grafico .dica { position: absolute; transform: translateY(-100%); background: var(--preto); color: var(--branco); padding: .3rem .55rem; border-radius: 4px; font-size: .85rem; pointer-events: none; white-space: nowrap; z-index: 2; }
+.grafico-tabela summary { font-size: .9rem; color: var(--texto-suave); }
+.barras-h { list-style: none; padding: 0; margin: 0; }
+.barras-h li { display: grid; grid-template-columns: 8rem 1fr auto; gap: .5rem; align-items: center; padding: .25rem 0; }
+.barras-h .rot { font-size: .95rem; }
+.barras-h .trilho { height: 14px; }
+.barras-h .barra { display: block; height: 100%; border-radius: 0 4px 4px 0; }
+.barras-h .val { font-variant-numeric: tabular-nums; font-weight: 600; font-size: .95rem; }
+
+/* ---------- Fase 7: premiação ---------- */
+.premios { list-style: none; padding: 0; margin: 0 0 1.5rem; display: grid; gap: 1.25rem; }
+@media (min-width: 40rem) { .premios { grid-template-columns: 1fr 1fr; } }
+.premio .faixa { margin: 0 0 .5rem; font-size: 1.1rem; }
+.premio-corpo { display: flex; gap: .75rem; align-items: center; padding-left: .4rem; }
+.premio-nome { font-family: var(--fonte-titulo); font-style: italic; font-weight: 800; font-size: 1.45rem; margin: 0; }
+.premio-nome a { color: var(--texto); }
+.premio-valor { margin: 0; color: var(--texto-suave); }
