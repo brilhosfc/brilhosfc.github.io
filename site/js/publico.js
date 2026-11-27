@@ -2,9 +2,23 @@
 // goleiros, cartões, jogadores, ficha individual e caixa.
 import {
   carregarTemporadas, carregarTemporada, carregarCaixa, estatisticas, classificar, nomeDe,
-  resultadoDoLado, aproveitamento, formatarData, dinheiro, MESES,
+  resultadoDoLado, aproveitamento, formatarData, dinheiro, MESES, limparCache,
 } from './dados.js';
 import { cartaoProxima } from './lista.js';
+import { urlFoto, formFotoRodada } from './fotos.js';
+
+const capitao = (d, r, lado) => {
+  const p = r.part.find((x) => x.lado === lado && x.capitao);
+  return p ? nomeDe(d, p.jogador_id, p.convidado_de) : null;
+};
+
+function fotoVencedor(ctx, d, r) {
+  const url = urlFoto(ctx.sb, r.foto);
+  if (!url) return '';
+  const venc = r.placar_a === r.placar_b ? null : (r.placar_a > r.placar_b ? r.uniforme_a : r.uniforme_b);
+  const leg = venc ? `Time vencedor: ${d.unif.get(venc)?.nome || ''}` : 'Empate';
+  return `<figure class="foto-rodada"><img src="${esc(url)}" alt="${esc(leg)} na rodada ${r.numero}" loading="lazy"><figcaption>${esc(leg)} · rodada ${r.numero}</figcaption></figure>`;
+}
 
 let temporadas = null;
 const filtro = { ano: null, mes: '' };
@@ -69,11 +83,15 @@ const linkJogador = (id, nome) => `<a href="#/jogador/${id}">${esc(nome)}</a>`;
 function placar(d, r, { titulo = true } = {}) {
   const ua = d.unif.get(r.uniforme_a) || { nome: 'Time A', cor_real: '#555555', cor_texto: '#FFFFFF' };
   const ub = d.unif.get(r.uniforme_b) || { nome: 'Time B', cor_real: '#555555', cor_texto: '#FFFFFF' };
-  const time = (u, gols) => `<div class="time" style="--cor:${u.cor_real};--texto:${u.cor_texto}">
-      <span class="time-nome">${esc(u.nome)}</span><span class="gols">${gols ?? '–'}</span></div>`;
+  const time = (u, gols, lado) => {
+    const cap = capitao(d, r, lado);
+    return `<div class="time" style="--cor:${u.cor_real};--texto:${u.cor_texto}">
+      <span class="time-nome">${esc(u.nome)}</span><span class="gols">${gols ?? '–'}</span>
+      ${cap ? `<span class="time-cap">cap. ${esc(cap)}</span>` : ''}</div>`;
+  };
   return `<section class="placar" aria-label="Rodada ${r.numero}: ${esc(ua.nome)} ${r.placar_a} a ${r.placar_b} ${esc(ub.nome)}">
     ${titulo ? `<div class="faixa">Rodada ${r.numero} · ${formatarData(r.data, { weekday: 'short', day: '2-digit', month: '2-digit' })}</div>` : ''}
-    <div class="placar-times">${time(ua, r.placar_a)}<span class="x" aria-hidden="true">×</span>${time(ub, r.placar_b)}</div>
+    <div class="placar-times">${time(ua, r.placar_a, 'A')}<span class="x" aria-hidden="true">×</span>${time(ub, r.placar_b, 'B')}</div>
   </section>`;
 }
 
@@ -86,21 +104,23 @@ async function telaInicio(ctx) {
   const top = (chave, campo) => classificar(mens, chave).slice(0, 5)
     .map((x) => `<li><span class="pos">${x.pos}º</span> ${linkJogador(x.id, x.nome)} <strong>${x[campo]}</strong></li>`).join('');
   let caixa = '';
-  try {
-    const c = await carregarCaixa(ctx.sb);
-    caixa = `<p>Saldo em caixa: <strong>${dinheiro(c.caixa.saldo)}</strong>. <a href="#/caixa">Ver o caixa</a></p>`;
-  } catch { caixa = ''; }
+  if (ctx.logado) {
+    try {
+      const c = await carregarCaixa(ctx.sb);
+      caixa = `<h2>Caixa</h2><p>Saldo em caixa: <strong>${dinheiro(c.caixa.saldo)}</strong>. <a href="#/caixa">Ver o caixa</a></p>`;
+    } catch { caixa = ''; }
+  }
   let proxima = '';
   try { proxima = await cartaoProxima(ctx.sb); } catch { proxima = ''; }
   ctx.el.innerHTML = `
     <h1>Pelada Brilhos F.C.</h1>
     ${proxima}
-    ${ultima ? `<h2 class="sr">Última rodada</h2>${placar(d, ultima)}<p><a href="#/rodada/${ultima.id}">Ver a súmula da rodada ${ultima.numero}</a></p>` : '<p>Nenhuma rodada confirmada ainda.</p>'}
+    ${ultima ? `<h2 class="sr">Última rodada</h2>${placar(d, ultima)}${fotoVencedor(ctx, d, ultima)}<p><a href="#/rodada/${ultima.id}">Ver a súmula da rodada ${ultima.numero}</a></p>` : '<p>Nenhuma rodada confirmada ainda.</p>'}
     <div class="duas-colunas">
       <section><h2>Classificação</h2><ol class="top">${top((x) => [x.pontosMens], 'pontosMens')}</ol><a href="#/classificacao">Classificação completa</a></section>
       <section><h2>Artilharia</h2><ol class="top">${top((x) => [x.golsMens], 'golsMens')}</ol><a href="#/artilharia">Artilharia completa</a></section>
     </div>
-    <h2>Caixa</h2>${caixa || '<p class="ajuda">Caixa indisponível agora.</p>'}
+    ${caixa}
     ${ctx.logado ? '' : '<p><a class="botao" href="#/entrar">Entrar</a></p>'}`;
 }
 
@@ -112,7 +132,8 @@ async function telaRodadas(ctx) {
       const ua = d.unif.get(r.uniforme_a); const ub = d.unif.get(r.uniforme_b);
       return `<li><a href="#/rodada/${r.id}"><span class="rod-num">R${r.numero}</span>
         <span class="rod-data">${formatarData(r.data)}</span>
-        <span class="rod-placar">${esc(ua?.nome)} <strong>${r.placar_a} × ${r.placar_b}</strong> ${esc(ub?.nome)}</span></a></li>`;
+        <span class="rod-placar">${esc(ua?.nome)} <strong>${r.placar_a} × ${r.placar_b}</strong> ${esc(ub?.nome)}
+          ${capitao(d, r, 'A') || capitao(d, r, 'B') ? `<small class="rod-cap">Capitães: ${esc(capitao(d, r, 'A') || '—')} × ${esc(capitao(d, r, 'B') || '—')}</small>` : ''}</span></a></li>`;
     }).join('') || '<li class="ajuda">Nenhuma rodada neste período.</li>'}</ul>`;
   ligarFiltros(ctx);
 }
@@ -138,15 +159,22 @@ async function telaRodada(ctx, id) {
       <ul>${linhas}${golsContra ? `<li class="ajuda">Gol contra a favor: ${golsContra}</li>` : ''}</ul></section>`;
   };
   const presenca = r.part.filter((p) => !p.lado);
+  const diretoria = ctx.perfil?.papel === 'diretoria';
   ctx.el.innerHTML = `
     <p><a href="#/rodadas">← Rodadas</a></p>
     ${placar(d, r)}
+    ${fotoVencedor(ctx, d, r)}
+    ${diretoria ? '<div data-foto-rodada-alvo></div>' : ''}
     <div class="duas-colunas">${lado('A', r.gols_contra_a)}${lado('B', r.gols_contra_b)}</div>
     ${presenca.length ? `<h2>Presença (sem jogar)</h2><p>${presenca.map((p) => linkJogador(p.jogador_id, nomeDe(d, p.jogador_id, p.convidado_de))).join(', ')}</p>` : ''}
     <nav class="paginacao" aria-label="Outras rodadas">
       ${ant ? `<a href="#/rodada/${ant.id}">← Rodada ${ant.numero}</a>` : '<span></span>'}
       ${prox ? `<a href="#/rodada/${prox.id}">Rodada ${prox.numero} →</a>` : ''}
     </nav>`;
+  const alvoFoto = ctx.el.querySelector('[data-foto-rodada-alvo]');
+  if (alvoFoto) {
+    formFotoRodada(ctx, r, alvoFoto, () => { limparCache(); telaRodada(ctx, id); });
+  }
 }
 
 async function telaClassificacao(ctx) {
@@ -227,7 +255,7 @@ async function telaFicha(ctx, id) {
   const seq = x.linha.filter((l) => l.resultado).slice(-10);
   ctx.el.innerHTML = `
     <p><a href="#/jogadores">← Jogadores</a></p>
-    <div class="ficha-topo">${j.numero_camisa != null ? `<span class="numero grande">${j.numero_camisa}</span>` : ''}
+    <div class="ficha-topo">${j.foto ? `<img class="foto-ficha" src="${esc(urlFoto(ctx.sb, j.foto))}" alt="Foto de ${esc(j.nome_exibicao)}" width="96" height="96">` : ''}${j.numero_camisa != null ? `<span class="numero grande">${j.numero_camisa}</span>` : ''}
       <div><h1>${esc(j.nome_exibicao)}</h1><p class="ajuda">${cat}${j.apelido && j.apelido.toUpperCase() !== j.nome_exibicao ? ` · ${esc(j.apelido)}` : ''} · temporada ${filtro.ano}</p></div></div>
     <dl class="numeros">
       <div><dt>Pontos</dt><dd>${x.pontos}</dd></div>
@@ -247,6 +275,10 @@ async function telaFicha(ctx, id) {
 }
 
 async function telaCaixa(ctx) {
+  if (!ctx.logado) {
+    ctx.el.innerHTML = '<h1>Caixa</h1><p>O caixa da pelada só aparece para quem está logado.</p><p><a class="botao" href="#/entrar">Entrar</a></p>';
+    return;
+  }
   const c = await carregarCaixa(ctx.sb);
   const nomes = { mensalidade: 'Mensalidades', manutencao: 'Manutenção', avulsa: 'Avulsas', convidado: 'Convidados', multa: 'Multas', outro: 'Outros' };
   ctx.el.innerHTML = `<h1>Caixa</h1>

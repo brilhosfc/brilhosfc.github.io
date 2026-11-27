@@ -274,3 +274,15 @@ h3 { font-size: 1.15rem; margin: 1.5rem 0 .5rem; }
 .lista-presenca .nome { flex: 1 1 10rem; font-weight: 600; }
 .lista-presenca .acoes { display: flex; gap: .35rem; flex-wrap: wrap; }
 .aviso ul { margin: .3rem 0 0; padding-left: 1.2rem; }
+
+/* ---------- Fotos e capitães ---------- */
+.placar .time-cap { font-size: .8rem; font-weight: 600; opacity: .9; margin-top: .15rem; text-align: center; }
+.rod-cap { display: block; color: var(--texto-suave); font-size: .85rem; }
+.foto-rodada { margin: 0 0 1rem; }
+.foto-rodada img { display: block; width: 100%; height: auto; max-height: 420px; object-fit: cover; border: 2px solid var(--preto); }
+.foto-rodada figcaption { font-size: .9rem; color: var(--texto-suave); margin-top: .3rem; }
+.foto-perfil { display: flex; flex-wrap: wrap; gap: 1rem; align-items: flex-start; margin-bottom: 1rem; }
+.foto-perfil img, .foto-vazia { width: 120px; height: 120px; border-radius: 50%; object-fit: cover; border: 2px solid var(--preto); }
+.foto-vazia { display: inline-flex; align-items: center; justify-content: center; background: var(--fundo-suave); font-family: var(--fonte-titulo); font-size: 2.5rem; color: var(--texto-suave); }
+.foto-perfil form { flex: 1 1 14rem; }
+.foto-ficha { width: 96px; height: 96px; border-radius: 50%; object-fit: cover; border: 2px solid var(--preto); }

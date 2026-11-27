@@ -4,6 +4,8 @@ import { ROTAS_PUBLICAS } from './publico.js';
 import { telaPagar, minhaSituacao, abasAdmin, ROTAS_ADMIN_FIN } from './financeiro.js';
 import { telaLista, ROTAS_ADMIN_LISTA } from './lista.js';
 
+import { carregarMinhaFoto } from './fotos.js';
+
 const ROTAS_ADMIN = { ...ROTAS_ADMIN_FIN, ...ROTAS_ADMIN_LISTA };
 
 const conteudo = document.getElementById('conteudo');
@@ -230,6 +232,9 @@ function telaConta() {
     const alvo = conteudo.querySelector('[data-situacao]');
     alvo.innerHTML = '<p class="ajuda">Carregando sua situação…</p>';
     minhaSituacao(contexto(), alvo).catch((e) => { alvo.innerHTML = aviso('erro', mensagemErro(e)); });
+    const alvoFoto = document.createElement('section');
+    alvo.before(alvoFoto);
+    carregarMinhaFoto(contexto(), alvoFoto).catch((e) => { alvoFoto.innerHTML = aviso('erro', mensagemErro(e)); });
   }
 }
 

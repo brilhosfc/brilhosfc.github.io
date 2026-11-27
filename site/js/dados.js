@@ -1,6 +1,7 @@
 // Dados públicos da pelada: busca no Supabase (só leitura) e cálculos das estatísticas.
 
 const cache = new Map();
+export const limparCache = () => cache.clear();
 
 export async function carregarTemporadas(sb) {
   const { data, error } = await sb.from('temporadas').select('ano, eh_teste, total_rodadas').order('ano', { ascending: false });
@@ -11,13 +12,13 @@ export async function carregarTemporadas(sb) {
 export async function carregarTemporada(sb, ano) {
   if (cache.has(ano)) return cache.get(ano);
   const [rod, part, pts, jog, unif, susp] = await Promise.all([
-    sb.from('rodadas').select('id, numero, tipo, data, estado, uniforme_a, uniforme_b, placar_a, placar_b, gols_contra_a, gols_contra_b')
+    sb.from('rodadas').select('id, numero, tipo, data, estado, uniforme_a, uniforme_b, placar_a, placar_b, gols_contra_a, gols_contra_b, foto')
       .eq('temporada', ano).order('data'),
     sb.from('participacoes').select('rodada_id, jogador_id, lado, funcao, capitao, gols, amarelos, vermelhos, convidado_de, rodadas!inner(temporada)')
       .eq('rodadas.temporada', ano).limit(5000),
     sb.from('v_pontos_rodada').select('rodada_id, jogador_id, goleiro, so_presenca, resultado, pontos, categoria')
       .eq('temporada', ano).limit(5000),
-    sb.from('v_jogadores_publico').select('id, nome_exibicao, numero_camisa, apelido, categoria_atual').limit(5000),
+    sb.from('v_jogadores_publico').select('id, nome_exibicao, numero_camisa, apelido, categoria_atual, foto').limit(5000),
     sb.from('uniformes').select('*'),
     sb.from('suspensoes').select('jogador_id, rodada_origem_id, jogos, situacao, observacao'),
   ]);
