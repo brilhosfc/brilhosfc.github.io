@@ -145,7 +145,8 @@ input:focus-visible, select:focus-visible { border-color: var(--preto); }
 .contas .nome { font-weight: 700; }
 .contas .email { color: var(--texto-suave); word-break: break-all; }
 .contas .acoes { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .6rem; align-items: center; }
-.contas .acoes select { width: auto; flex: 1 1 12rem; }
+.contas .acoes select, .contas .acoes input { width: auto; flex: 1 1 12rem; }
+.contas [hidden] { display: none !important; }
 
 .rodape { padding: 1.5rem 1rem; color: var(--texto-suave); font-size: .9rem; border-top: 1px solid var(--linha); text-align: left; max-width: var(--largura); margin: 0 auto; width: 100%; }
 

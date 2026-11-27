@@ -233,23 +233,34 @@ async function telaAdmin(mensagem = '') {
   }
   render('<h1>Contas</h1><p class="ajuda">Carregando…</p>', false);
 
-  const [perfisR, jogadoresR] = await Promise.all([
+  const [perfisR, jogadoresR, apelidosR] = await Promise.all([
     estado.sb.from('perfis').select('user_id, email, nome, papel, jogador_id, criado_em').order('criado_em'),
-    estado.sb.from('jogadores').select('id, nome_exibicao').order('nome_exibicao'),
+    estado.sb.from('v_jogadores_publico').select('id, nome_exibicao, apelido, categoria_atual').order('nome_exibicao'),
+    estado.sb.from('jogador_apelidos').select('jogador_id, apelido'),
   ]);
-  if (perfisR.error || jogadoresR.error) {
-    render(`<h1>Contas</h1>${aviso('erro', mensagemErro(perfisR.error || jogadoresR.error))}`);
+  const erro = perfisR.error || jogadoresR.error || apelidosR.error;
+  if (erro) {
+    render(`<h1>Contas</h1>${aviso('erro', mensagemErro(erro))}`);
     return;
   }
-  const jogadores = jogadoresR.data;
   const usados = new Map(perfisR.data.filter((p) => p.jogador_id).map((p) => [p.jogador_id, p.user_id]));
+  const apelidos = new Map();
+  apelidosR.data.forEach((a) => apelidos.set(a.jogador_id, [...(apelidos.get(a.jogador_id) || []), a.apelido]));
+  // Só membros atuais (mensalista, manutenção ou goleiro); o já vinculado aparece mesmo se mudou de status
+  const membros = jogadoresR.data.filter((j) => ['mensalista', 'goleiro'].includes(j.categoria_atual));
+  const porId = new Map(jogadoresR.data.map((j) => [j.id, j]));
 
   const opcoesJogador = (perfil) => {
-    const ops = jogadores
-      .filter((j) => !usados.has(j.id) || usados.get(j.id) === perfil.user_id)
-      .map((j) => `<option value="${j.id}" ${j.id === perfil.jogador_id ? 'selected' : ''}>${esc(j.nome_exibicao)}</option>`)
+    const livres = membros.filter((j) => !usados.has(j.id) || usados.get(j.id) === perfil.user_id);
+    const atual = perfil.jogador_id && porId.get(perfil.jogador_id);
+    if (atual && !livres.includes(atual)) livres.unshift(atual);
+    const sugestao = perfil.jogador_id ? null : sugerirJogador(perfil, livres, apelidos);
+    const escolhido = perfil.jogador_id ?? sugestao?.id;
+    const ops = livres
+      .map((j) => `<option value="${j.id}" ${j.id === escolhido ? 'selected' : ''}>${esc(j.nome_exibicao)}${j === sugestao ? ' (sugestão)' : ''}</option>`)
       .join('');
-    return `<option value="">— sem jogador —</option>${ops}`;
+    return `<option value="" ${escolhido ? '' : 'selected'}>— sem jogador —</option>${ops}
+            <option value="novo">+ Jogador novo (nunca jogou)</option>`;
   };
 
   const item = (p) => {
@@ -266,7 +277,17 @@ async function telaAdmin(mensagem = '') {
         <div class="email">${esc(p.email)}</div>
         <div class="acoes">
           <label class="ajuda" for="${idSel}" style="margin:0;font-weight:500">Jogador</label>
-          <select id="${idSel}" data-user="${p.user_id}">${opcoesJogador(p)}</select>
+          <select id="${idSel}" data-user="${p.user_id}" data-escolha-jogador>${opcoesJogador(p)}</select>
+        </div>
+        <div class="acoes novo-jogador" id="novo-${p.user_id}" hidden>
+          <label class="ajuda" for="nome-${p.user_id}" style="margin:0;font-weight:500">Nome</label>
+          <input id="nome-${p.user_id}" value="${esc(nomeSugerido(p))}" autocomplete="off">
+          <select id="tipo-${p.user_id}" aria-label="Tipo do jogador novo">
+            <option value="mensalista">Mensalista</option>
+            <option value="goleiro">Goleiro</option>
+          </select>
+        </div>
+        <div class="acoes">
           ${p.papel !== 'pendente' ? `<button class="botao botao-secundario botao-pequeno" data-acao="vincular" data-user="${p.user_id}">Salvar vínculo</button>` : ''}
           ${acoesPapel}
         </div>
@@ -275,14 +296,10 @@ async function telaAdmin(mensagem = '') {
 
   const pendentes = perfisR.data.filter((p) => p.papel === 'pendente');
   const ativos = perfisR.data.filter((p) => p.papel !== 'pendente');
-  const semJogadores = jogadores.length === 0
-    ? aviso('info', 'Ainda não há jogadores cadastrados (entram na importação de 2026). Dá para aprovar agora e vincular depois.')
-    : '';
-
   render(`
     <h1>Contas</h1>
     ${mensagem}
-    ${semJogadores}
+    <p class="ajuda">A lista de jogadores mostra só mensalistas e goleiros. Quem nunca jogou: escolha "Jogador novo" e escreva o nome.</p>
     <h2>Aguardando aprovação (${pendentes.length})</h2>
     ${pendentes.length ? `<ul class="contas">${pendentes.map(item).join('')}</ul>` : '<p class="ajuda">Ninguém esperando.</p>'}
     <h2>Contas ativas (${ativos.length})</h2>
@@ -290,22 +307,65 @@ async function telaAdmin(mensagem = '') {
   `, false);
 
   conteudo.querySelectorAll('[data-acao]').forEach((b) => b.addEventListener('click', () => acaoAdmin(b)));
+  conteudo.querySelectorAll('[data-escolha-jogador]').forEach((s) => {
+    const mostrar = () => { document.getElementById(`novo-${s.dataset.user}`).hidden = s.value !== 'novo'; };
+    s.addEventListener('change', () => { mostrar(); if (s.value === 'novo') document.getElementById(`nome-${s.dataset.user}`).focus(); });
+    mostrar();
+  });
+}
+
+// Sugestão de jogador a partir do nome da conta Google e do e-mail
+function normalizar(s) {
+  return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+}
+function palavras(s) {
+  return normalizar(s).split(/[^a-z0-9]+/).filter((w) => w.length >= 3);
+}
+function sugerirJogador(perfil, jogadores, apelidos) {
+  const fontes = [...palavras(perfil.nome), ...palavras((perfil.email || '').split('@')[0].replace(/\d+/g, ' '))];
+  if (!fontes.length) return null;
+  let melhor = null; let pontos = 0;
+  for (const j of jogadores) {
+    const alvo = new Set([j.nome_exibicao, j.apelido, ...(apelidos.get(j.id) || [])].flatMap(palavras));
+    let s = 0;
+    for (const f of fontes) {
+      for (const a of alvo) {
+        if (f === a) s += 3;
+        else if (a.length >= 4 && (f.startsWith(a) || a.startsWith(f))) s += 1;
+      }
+    }
+    if (s > pontos) { pontos = s; melhor = j; }
+  }
+  return melhor;
+}
+function nomeSugerido(perfil) {
+  const base = perfil.nome || (perfil.email || '').split('@')[0].replace(/[\d._-]+/g, ' ');
+  return base.trim().split(/\s+/)[0]?.toUpperCase() || '';
 }
 
 async function acaoAdmin(botao) {
   const user = botao.dataset.user;
   const sel = document.getElementById(`jog-${user}`);
-  const jogador = sel?.value ? Number(sel.value) : null;
+  const novo = sel?.value === 'novo';
+  const jogador = sel?.value && !novo ? Number(sel.value) : null;
   let resposta;
   if (botao.dataset.acao === 'papel' && 'eu' in botao.dataset
       && !confirm('Tirar você mesmo da diretoria? Você perde o acesso ao Admin.')) return;
-  botao.disabled = true;
-
-  if (botao.dataset.acao === 'aprovar') {
+  if (novo && botao.dataset.acao !== 'papel') {
+    const nome = document.getElementById(`nome-${user}`).value.trim();
+    if (!nome) { telaAdmin(aviso('erro', 'Escreva o nome do jogador novo.')); return; }
+    botao.disabled = true;
+    resposta = await estado.sb.rpc('criar_jogador_e_vincular', {
+      p_user: user, p_nome: nome, p_status: document.getElementById(`tipo-${user}`).value,
+    });
+  } else if (botao.dataset.acao === 'aprovar') {
+    botao.disabled = true;
     resposta = await estado.sb.rpc('aprovar_conta', { p_user: user, p_jogador: jogador });
   } else if (botao.dataset.acao === 'vincular') {
+    botao.disabled = true;
     resposta = await estado.sb.rpc('vincular_jogador', { p_user: user, p_jogador: jogador });
   } else if (botao.dataset.acao === 'papel') {
+    botao.disabled = true;
     resposta = await estado.sb.rpc('definir_papel', { p_user: user, p_papel: botao.dataset.papel });
   }
 
