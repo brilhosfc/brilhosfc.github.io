@@ -13,7 +13,7 @@ jobs:
   ping:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Consultar o banco
         run: |
           URL=$(sed -n "s/.*SUPABASE_URL = '\([^']*\)'.*/\1/p" site/js/config.js)
