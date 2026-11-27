@@ -103,7 +103,8 @@ export async function telaLista(ctx, param, mensagem = '') {
       <form class="formulario-largo" data-convidado novalidate>
         <div class="campo"><label for="conv-nome">Nome do convidado</label><input id="conv-nome" name="nome" maxlength="40" autocomplete="off"></div>
         <label class="opcao"><input type="checkbox" name="goleiro"> É goleiro</label>
-        <p class="ajuda">Ele aparece como "Nome (você)". Convidado de linha custa ${dinheiro(15)} por jogo, cobrado de quem convidou. Goleiro não paga.</p>
+        <p class="ajuda">Ele aparece como "Nome (você)". Convidado de linha custa ${dinheiro(15)} por jogo, cobrado de quem convidou.
+          A partir de ${esc(quando(r.desistencia_ate))} a cobrança é feita mesmo que ele não vá. Goleiro não paga.</p>
         <button class="botao botao-secundario" type="submit">Colocar convidado</button>
       </form>` : ''}`;
 
@@ -161,10 +162,17 @@ async function adminLista(ctx, mensagem = '') {
         <button class="botao botao-secundario botao-pequeno" data-tirar="${i.id}">Tirar</button>
       </span></li>`;
   const membros = jog.data.filter((j) => ['mensalista', 'goleiro'].includes(j.categoria_atual));
+  const meuId = ctx.perfil?.jogador_id;
+  const euNaLista = meuId && lista.some((i) => i.jogador_id === meuId);
+  const euGoleiro = meuId && nome.get(meuId)?.categoria_atual === 'goleiro';
   ctx.el.innerHTML = `<h1>Lista do dia</h1>${abasAdmin('lista')}${mensagem}
     <form class="filtros"><label>Pelada<select data-rod>${rods.map((x) => `<option value="${x.id}" ${x.id === r.id ? 'selected' : ''}>${esc(titulo(x))}</option>`).join('')}</select></label></form>
+    <p class="acoes-linha">
+      ${meuId && !euNaLista ? '<button class="botao botao-pequeno" data-eu>Colocar meu nome</button>' : ''}
+      <button class="botao botao-secundario botao-pequeno" data-cancelar-pelada>Cancelar esta pelada</button>
+    </p>
     <p>${lista.filter((i) => i.papel === 'linha' && i.posicao === 'vaga').length} na lista, ${lista.filter((i) => i.posicao === 'reserva').length} na reserva, ${lista.filter((i) => i.papel === 'goleiro').length} goleiros.
-      Marque quem veio: convidado OK gera ${dinheiro(15)} para quem convidou; mensalista ausente gera multa em análise.</p>
+      Marque quem veio: mensalista ausente gera multa em análise. Convidado com vaga já é cobrado de quem convidou a partir de sexta 18:30, vá ou não.</p>
     <ul class="lista-presenca">${lista.map(linhaIns).join('') || '<li class="ajuda">Lista vazia.</li>'}</ul>
     <h2>Colocar nome</h2>
     <form class="acoes-linha" data-colocar>
@@ -181,6 +189,18 @@ async function adminLista(ctx, mensagem = '') {
       <p class="ajuda">Multa não julgada até ${esc(quando(r.cobrar_em))} vira cobrança sozinha.</p>` : '<p class="ajuda">Nenhuma multa.</p>'}`;
   const recarregar = (m) => adminLista({ ...ctx, param2: r.id }, m);
   ctx.el.querySelector('[data-rod]').addEventListener('change', (ev) => { location.hash = `#/admin/lista/${ev.target.value}`; });
+  ctx.el.querySelector('[data-eu]')?.addEventListener('click', async (ev) => {
+    ev.target.disabled = true;
+    const res = await ctx.sb.rpc('diretoria_inscrever', { p_rodada: r.id, p_jogador: meuId, p_goleiro: Boolean(euGoleiro) });
+    recarregar(res.error ? aviso('erro', msgErro(res.error)) : aviso('ok', 'Seu nome está na lista.'));
+  });
+  ctx.el.querySelector('[data-cancelar-pelada]').addEventListener('click', async () => {
+    const motivo = prompt('Cancelar a pelada de ' + formatarData(r.data) + '? As cobranças dela são canceladas e todos da lista recebem aviso.\n\nMotivo (opcional):', '');
+    if (motivo === null) return;
+    const res = await ctx.sb.rpc('cancelar_rodada', { p_rodada: r.id, p_motivo: motivo || null });
+    if (res.error) { recarregar(aviso('erro', msgErro(res.error))); return; }
+    adminLista({ ...ctx, param2: undefined }, aviso('ok', `Pelada de ${formatarData(r.data)} cancelada.`));
+  });
   ctx.el.querySelectorAll('[data-pres]').forEach((b) => b.addEventListener('click', async () => {
     const [id, p] = b.dataset.pres.split(':');
     b.disabled = true;
@@ -251,8 +271,9 @@ async function adminCalendario(ctx, mensagem = '') {
     adminCalendario(ctx, res.error ? aviso('erro', msgErro(res.error)) : aviso('ok', 'Avulsa criada; a lista já está aberta.'));
   });
   ctx.el.querySelectorAll('[data-cancelar]').forEach((b) => b.addEventListener('click', async () => {
-    if (!confirm('Cancelar esta pelada? A lista dela some.')) return;
-    const res = await ctx.sb.from('rodadas').update({ estado: 'cancelada' }).eq('id', Number(b.dataset.cancelar));
+    const motivo = prompt('Cancelar esta pelada? As cobranças dela são canceladas e todos da lista recebem aviso.\n\nMotivo (opcional):', '');
+    if (motivo === null) return;
+    const res = await ctx.sb.rpc('cancelar_rodada', { p_rodada: Number(b.dataset.cancelar), p_motivo: motivo || null });
     adminCalendario(ctx, res.error ? aviso('erro', msgErro(res.error)) : aviso('ok', 'Pelada cancelada.'));
   }));
 }
