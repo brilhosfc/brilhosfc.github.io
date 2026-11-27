@@ -1,0 +1,348 @@
+// Brilhos F.C. — app (fase 1: login, conta e admin de contas)
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
+
+const conteudo = document.getElementById('conteudo');
+const botaoConta = document.getElementById('botao-conta');
+
+const estado = { sb: null, sessao: null, perfil: null, carregando: true };
+
+const NOMES_PAPEL = { pendente: 'Aguardando aprovação', peladeiro: 'Peladeiro', diretoria: 'Diretoria' };
+
+// ---------- utilidades ----------
+function esc(valor) {
+  return String(valor ?? '').replace(/[&<>"']/g, (c) => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+  ));
+}
+
+function mensagemErro(erro) {
+  const m = (erro?.message || String(erro || '')).toLowerCase();
+  if (m.includes('rate limit') || m.includes('security purposes')) return 'Muitas tentativas seguidas. Espere alguns minutos e tente de novo.';
+  if (m.includes('expired') || m.includes('invalid') && m.includes('token')) return 'Código errado ou vencido. Peça um novo código.';
+  if (m.includes('failed to fetch') || m.includes('network')) return 'Sem conexão com o servidor. Confira a internet e tente de novo.';
+  if (m.includes('not allowed') || m.includes('signups not allowed')) return 'Cadastro por e-mail desligado no Supabase.';
+  return erro?.message || 'Algo deu errado. Tente de novo.';
+}
+
+function aviso(tipo, texto) {
+  return `<div class="aviso aviso-${tipo}" role="${tipo === 'erro' ? 'alert' : 'status'}">${esc(texto)}</div>`;
+}
+
+function render(html, focar = true) {
+  conteudo.innerHTML = html;
+  if (focar) conteudo.focus({ preventScroll: false });
+}
+
+function rotaAtual() {
+  const h = location.hash.replace(/^#/, '');
+  return h.startsWith('/') ? h : '/';
+}
+
+function irPara(rota) {
+  if (rotaAtual() === rota) mostrar(); else location.hash = rota;
+}
+
+// ---------- Supabase ----------
+function criarCliente() {
+  if (!SUPABASE_ANON_KEY || !window.supabase?.createClient) return null;
+  return window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+    auth: { flowType: 'pkce', persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
+  });
+}
+
+async function carregarPerfil() {
+  estado.perfil = null;
+  if (!estado.sb || !estado.sessao) return;
+  const { data, error } = await estado.sb
+    .from('perfis')
+    .select('user_id, email, nome, papel, jogador_id, aprovado_em, jogadores(nome_exibicao)')
+    .eq('user_id', estado.sessao.user.id)
+    .maybeSingle();
+  if (error) console.error(error);
+  estado.perfil = data || null;
+}
+
+function limparUrlDoLogin() {
+  const u = new URL(location.href);
+  if (u.searchParams.has('code') || u.searchParams.has('error')) {
+    const erro = u.searchParams.get('error_description');
+    u.search = '';
+    history.replaceState(null, '', u.pathname + (location.hash || '#/conta'));
+    if (erro) sessionStorage.setItem('erro-login', erro);
+  }
+}
+
+// ---------- cabeçalho e menu ----------
+function atualizarNavegacao() {
+  const logado = Boolean(estado.sessao);
+  const diretoria = estado.perfil?.papel === 'diretoria';
+  botaoConta.textContent = logado ? 'Minha conta' : 'Entrar';
+  botaoConta.href = logado ? '#/conta' : '#/entrar';
+  document.querySelectorAll('[data-logado]').forEach((a) => { a.hidden = !logado; });
+  document.querySelectorAll('[data-diretoria]').forEach((a) => { a.hidden = !diretoria; });
+  const rota = rotaAtual();
+  document.querySelectorAll('.secoes a').forEach((a) => {
+    if (a.getAttribute('href') === '#' + rota) a.setAttribute('aria-current', 'page');
+    else a.removeAttribute('aria-current');
+  });
+}
+
+// ---------- telas ----------
+function telaInicio() {
+  const semConfig = !estado.sb
+    ? aviso('info', 'Site em montagem: a conexão com o banco ainda não foi configurada.')
+    : '';
+  render(`
+    <h1>Pelada Brilhos F.C.</h1>
+    <div class="faixa">Temporada 2026 · teste</div>
+    ${semConfig}
+    <div class="bloco">
+      <p>Aqui vão ficar a lista de presença, as súmulas, a classificação, a artilharia e o caixa da pelada.</p>
+      <p>Por enquanto dá para criar seu acesso. A diretoria aprova e vincula ao seu nome.</p>
+    </div>
+    ${estado.sessao ? '' : '<a class="botao" href="#/entrar">Criar meu acesso</a>'}
+  `, false);
+}
+
+function telaEntrar(etapa = 'email', email = '', mensagem = '') {
+  if (!estado.sb) {
+    render(`<h1>Entrar</h1>${aviso('info', 'O login ainda não está ligado. Falta configurar a conexão com o banco.')}`);
+    return;
+  }
+  if (estado.sessao) { irPara('/conta'); return; }
+
+  const erroLogin = sessionStorage.getItem('erro-login');
+  if (erroLogin) { sessionStorage.removeItem('erro-login'); mensagem = aviso('erro', `O login não terminou: ${erroLogin}`); }
+
+  if (etapa === 'codigo') {
+    render(`
+      <h1>Confira seu e-mail</h1>
+      <p>Enviamos um e-mail para <strong>${esc(email)}</strong>. Toque no link do e-mail <strong>neste mesmo aparelho</strong>, ou digite abaixo o código, se o e-mail trouxer um. Confira também a caixa de spam.</p>
+      ${mensagem}
+      <form id="form-codigo" class="formulario" novalidate>
+        <div class="campo">
+          <label for="codigo">Código</label>
+          <input id="codigo" name="codigo" inputmode="numeric" autocomplete="one-time-code"
+                 pattern="[0-9]{6,10}" maxlength="10" required>
+        </div>
+        <button class="botao" type="submit">Entrar</button>
+        <button class="botao botao-secundario" type="button" id="trocar-email">Usar outro e-mail</button>
+      </form>
+    `);
+    document.getElementById('codigo').focus();
+    document.getElementById('trocar-email').addEventListener('click', () => telaEntrar('email', email));
+    document.getElementById('form-codigo').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const botao = ev.submitter || ev.target.querySelector('[type=submit]');
+      const token = ev.target.codigo.value.replace(/\D/g, '');
+      if (token.length < 6) { telaEntrar('codigo', email, aviso('erro', 'O código tem pelo menos 6 números.')); return; }
+      botao.disabled = true;
+      const { error } = await estado.sb.auth.verifyOtp({ email, token, type: 'email' });
+      if (error) { telaEntrar('codigo', email, aviso('erro', mensagemErro(error))); return; }
+      irPara('/conta');
+    });
+    return;
+  }
+
+  render(`
+    <h1>Entrar</h1>
+    <p>Use sua conta Google ou receba um link de acesso no e-mail. Não tem senha.</p>
+    ${mensagem}
+    <div class="formulario">
+      <button class="botao botao-google" type="button" id="entrar-google">
+        <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>
+        Entrar com Google
+      </button>
+      <div class="separador">ou</div>
+      <form id="form-email" novalidate>
+        <div class="campo">
+          <label for="email">E-mail</label>
+          <input id="email" name="email" type="email" autocomplete="email" inputmode="email" value="${esc(email)}" required>
+        </div>
+        <button class="botao" type="submit">Receber link no e-mail</button>
+      </form>
+    </div>
+  `);
+
+  document.getElementById('entrar-google').addEventListener('click', async () => {
+    const { error } = await estado.sb.auth.signInWithOAuth({
+      provider: 'google',
+      options: { redirectTo: location.origin + location.pathname },
+    });
+    if (error) telaEntrar('email', email, aviso('erro', mensagemErro(error)));
+  });
+
+  document.getElementById('form-email').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const botao = ev.submitter || ev.target.querySelector('[type=submit]');
+    const valor = ev.target.email.value.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(valor)) {
+      telaEntrar('email', valor, aviso('erro', 'Confira o e-mail digitado.'));
+      return;
+    }
+    botao.disabled = true;
+    botao.textContent = 'Enviando…';
+    const { error } = await estado.sb.auth.signInWithOtp({
+      email: valor,
+      options: { shouldCreateUser: true, emailRedirectTo: location.origin + location.pathname },
+    });
+    if (error) { telaEntrar('email', valor, aviso('erro', mensagemErro(error))); return; }
+    telaEntrar('codigo', valor);
+  });
+}
+
+function telaConta() {
+  if (!estado.sessao) { irPara('/entrar'); return; }
+  const p = estado.perfil;
+  if (!p) {
+    render(`<h1>Minha conta</h1>${aviso('erro', 'Não achei seu perfil. Saia e entre de novo; se continuar, avise a diretoria.')}
+      <button class="botao botao-secundario" id="sair">Sair</button>`);
+    document.getElementById('sair').addEventListener('click', sair);
+    return;
+  }
+
+  const jogador = p.jogadores?.nome_exibicao;
+  let situacao;
+  if (p.papel === 'pendente') {
+    situacao = `<div class="bloco"><p><span class="status status-analise">⏳ Aguardando aprovação</span></p>
+      <p>A diretoria vai conferir e ligar seu acesso ao seu nome. Até lá você vê o mesmo que o público.</p></div>`;
+  } else {
+    situacao = `<div class="bloco"><p><span class="status status-pago">✓ Acesso aprovado</span> · ${esc(NOMES_PAPEL[p.papel])}</p>
+      <p>${jogador ? `Vinculado ao jogador <strong>${esc(jogador)}</strong>.` : 'Ainda sem jogador vinculado. A diretoria faz isso.'}</p></div>`;
+  }
+
+  render(`
+    <h1>Minha conta</h1>
+    <p class="ajuda">${esc(p.email)}</p>
+    ${situacao}
+    <button class="botao botao-secundario" id="sair">Sair</button>
+  `);
+  document.getElementById('sair').addEventListener('click', sair);
+}
+
+async function sair() {
+  await estado.sb.auth.signOut();
+  irPara('/');
+}
+
+async function telaAdmin(mensagem = '') {
+  if (!estado.sessao) { irPara('/entrar'); return; }
+  if (estado.perfil?.papel !== 'diretoria') {
+    render(`<h1>Admin</h1>${aviso('erro', 'Esta área é só da diretoria.')}`);
+    return;
+  }
+  render('<h1>Contas</h1><p class="ajuda">Carregando…</p>', false);
+
+  const [perfisR, jogadoresR] = await Promise.all([
+    estado.sb.from('perfis').select('user_id, email, nome, papel, jogador_id, criado_em').order('criado_em'),
+    estado.sb.from('jogadores').select('id, nome_exibicao').order('nome_exibicao'),
+  ]);
+  if (perfisR.error || jogadoresR.error) {
+    render(`<h1>Contas</h1>${aviso('erro', mensagemErro(perfisR.error || jogadoresR.error))}`);
+    return;
+  }
+  const jogadores = jogadoresR.data;
+  const usados = new Map(perfisR.data.filter((p) => p.jogador_id).map((p) => [p.jogador_id, p.user_id]));
+
+  const opcoesJogador = (perfil) => {
+    const ops = jogadores
+      .filter((j) => !usados.has(j.id) || usados.get(j.id) === perfil.user_id)
+      .map((j) => `<option value="${j.id}" ${j.id === perfil.jogador_id ? 'selected' : ''}>${esc(j.nome_exibicao)}</option>`)
+      .join('');
+    return `<option value="">— sem jogador —</option>${ops}`;
+  };
+
+  const item = (p) => {
+    const eu = p.user_id === estado.sessao.user.id;
+    const idSel = `jog-${p.user_id}`;
+    const acoesPapel = p.papel === 'pendente'
+      ? `<button class="botao botao-pequeno" data-acao="aprovar" data-user="${p.user_id}">Aprovar</button>`
+      : p.papel === 'peladeiro'
+        ? `<button class="botao botao-secundario botao-pequeno" data-acao="papel" data-papel="diretoria" data-user="${p.user_id}">Promover a diretoria</button>`
+        : `<button class="botao botao-secundario botao-pequeno" data-acao="papel" data-papel="peladeiro" data-user="${p.user_id}" ${eu ? 'data-eu' : ''}>Tirar da diretoria</button>`;
+    return `
+      <li>
+        <div class="nome">${esc(p.nome || 'Sem nome')} · <span class="status ${p.papel === 'pendente' ? 'status-analise' : 'status-pago'}">${p.papel === 'pendente' ? '⏳' : '✓'} ${esc(NOMES_PAPEL[p.papel])}</span></div>
+        <div class="email">${esc(p.email)}</div>
+        <div class="acoes">
+          <label class="ajuda" for="${idSel}" style="margin:0;font-weight:500">Jogador</label>
+          <select id="${idSel}" data-user="${p.user_id}">${opcoesJogador(p)}</select>
+          ${p.papel !== 'pendente' ? `<button class="botao botao-secundario botao-pequeno" data-acao="vincular" data-user="${p.user_id}">Salvar vínculo</button>` : ''}
+          ${acoesPapel}
+        </div>
+      </li>`;
+  };
+
+  const pendentes = perfisR.data.filter((p) => p.papel === 'pendente');
+  const ativos = perfisR.data.filter((p) => p.papel !== 'pendente');
+  const semJogadores = jogadores.length === 0
+    ? aviso('info', 'Ainda não há jogadores cadastrados (entram na importação de 2026). Dá para aprovar agora e vincular depois.')
+    : '';
+
+  render(`
+    <h1>Contas</h1>
+    ${mensagem}
+    ${semJogadores}
+    <h2>Aguardando aprovação (${pendentes.length})</h2>
+    ${pendentes.length ? `<ul class="contas">${pendentes.map(item).join('')}</ul>` : '<p class="ajuda">Ninguém esperando.</p>'}
+    <h2>Contas ativas (${ativos.length})</h2>
+    <ul class="contas">${ativos.map(item).join('')}</ul>
+  `, false);
+
+  conteudo.querySelectorAll('[data-acao]').forEach((b) => b.addEventListener('click', () => acaoAdmin(b)));
+}
+
+async function acaoAdmin(botao) {
+  const user = botao.dataset.user;
+  const sel = document.getElementById(`jog-${user}`);
+  const jogador = sel?.value ? Number(sel.value) : null;
+  let resposta;
+  if (botao.dataset.acao === 'papel' && 'eu' in botao.dataset
+      && !confirm('Tirar você mesmo da diretoria? Você perde o acesso ao Admin.')) return;
+  botao.disabled = true;
+
+  if (botao.dataset.acao === 'aprovar') {
+    resposta = await estado.sb.rpc('aprovar_conta', { p_user: user, p_jogador: jogador });
+  } else if (botao.dataset.acao === 'vincular') {
+    resposta = await estado.sb.rpc('vincular_jogador', { p_user: user, p_jogador: jogador });
+  } else if (botao.dataset.acao === 'papel') {
+    resposta = await estado.sb.rpc('definir_papel', { p_user: user, p_papel: botao.dataset.papel });
+  }
+
+  if (resposta?.error) { telaAdmin(aviso('erro', mensagemErro(resposta.error))); return; }
+  if (user === estado.sessao.user.id) await carregarPerfil();
+  atualizarNavegacao();
+  telaAdmin(aviso('ok', 'Pronto, salvo.'));
+}
+
+// ---------- roteamento ----------
+const ROTAS = { '/': telaInicio, '/entrar': () => telaEntrar(), '/conta': telaConta, '/admin': () => telaAdmin() };
+
+function mostrar() {
+  atualizarNavegacao();
+  if (estado.carregando) return;
+  (ROTAS[rotaAtual()] || telaInicio)();
+}
+
+async function iniciar() {
+  estado.sb = criarCliente();
+  if (estado.sb) {
+    const { data } = await estado.sb.auth.getSession();
+    estado.sessao = data.session;
+    await carregarPerfil();
+    estado.sb.auth.onAuthStateChange((_evento, sessao) => {
+      // Não chamar o Supabase direto dentro deste callback (pode travar); adiar.
+      setTimeout(async () => {
+        const mudou = (sessao?.user?.id || null) !== (estado.sessao?.user?.id || null);
+        estado.sessao = sessao;
+        if (mudou) { await carregarPerfil(); mostrar(); }
+      }, 0);
+    });
+  }
+  limparUrlDoLogin();
+  estado.carregando = false;
+  mostrar();
+}
+
+window.addEventListener('hashchange', mostrar);
+iniciar();

@@ -1,0 +1,26 @@
+# Repositório PÚBLICO (GitHub Pages grátis).
+# Lista de permissão: tudo fica fora, menos as pastas abaixo.
+# Planilhas, PDFs, comprovantes, backups, tabela de nomes e qualquer dado pessoal NUNCA entram.
+/*
+!/.gitignore
+!/README.md
+!/site/
+!/supabase/
+!/.github/
+!/scripts/
+
+# Mesmo dentro das pastas liberadas, nunca versionar dados
+*.xlsx
+*.xlsb
+*.xls
+*.csv
+*.pdf
+*.jpeg
+*.jpg
+*.heic
+.env
+.env.*
+privado/
+*privado*
+*correspondencia*
+node_modules/

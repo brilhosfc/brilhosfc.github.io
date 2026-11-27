@@ -1,0 +1,23 @@
+name: Manter Supabase acordado
+
+# O plano grátis pausa após ~7 dias sem uso; a pelada é quinzenal.
+on:
+  schedule:
+    - cron: '17 12 * * 1,4'   # segunda e quinta, 09:17 de Brasília
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Consultar o banco
+        run: |
+          URL=$(sed -n "s/.*SUPABASE_URL = '\([^']*\)'.*/\1/p" site/js/config.js)
+          KEY=$(sed -n "s/.*SUPABASE_ANON_KEY = '\([^']*\)'.*/\1/p" site/js/config.js)
+          if [ -z "$KEY" ]; then echo "Chave pública ainda não configurada"; exit 1; fi
+          curl -fsS "$URL/rest/v1/temporadas?select=ano&limit=1" \
+            -H "apikey: $KEY" -H "Authorization: Bearer $KEY"
