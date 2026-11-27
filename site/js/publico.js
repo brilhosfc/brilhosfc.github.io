@@ -4,6 +4,7 @@ import {
   carregarTemporadas, carregarTemporada, carregarCaixa, estatisticas, classificar, nomeDe,
   resultadoDoLado, aproveitamento, formatarData, dinheiro, MESES,
 } from './dados.js';
+import { cartaoProxima } from './lista.js';
 
 let temporadas = null;
 const filtro = { ano: null, mes: '' };
@@ -16,7 +17,14 @@ const resultadoTag = (r) => (r ? `<span class="res ${RES[r][0]}" title="${RES[r]
 
 async function preparar(ctx) {
   if (!temporadas) temporadas = await carregarTemporadas(ctx.sb);
-  if (!filtro.ano) filtro.ano = temporadas[0]?.ano;
+  if (!filtro.ano) {
+    // começa pela temporada mais nova que já tem rodada confirmada
+    for (const t of temporadas) {
+      const d = await carregarTemporada(ctx.sb, t.ano);
+      if (d.confirmadas.length) { filtro.ano = t.ano; return d; }
+    }
+    filtro.ano = temporadas[0]?.ano;
+  }
   return carregarTemporada(ctx.sb, filtro.ano);
 }
 
@@ -82,8 +90,11 @@ async function telaInicio(ctx) {
     const c = await carregarCaixa(ctx.sb);
     caixa = `<p>Saldo em caixa: <strong>${dinheiro(c.caixa.saldo)}</strong>. <a href="#/caixa">Ver o caixa</a></p>`;
   } catch { caixa = ''; }
+  let proxima = '';
+  try { proxima = await cartaoProxima(ctx.sb); } catch { proxima = ''; }
   ctx.el.innerHTML = `
     <h1>Pelada Brilhos F.C.</h1>
+    ${proxima}
     ${ultima ? `<h2 class="sr">Última rodada</h2>${placar(d, ultima)}<p><a href="#/rodada/${ultima.id}">Ver a súmula da rodada ${ultima.numero}</a></p>` : '<p>Nenhuma rodada confirmada ainda.</p>'}
     <div class="duas-colunas">
       <section><h2>Classificação</h2><ol class="top">${top((x) => [x.pontosMens], 'pontosMens')}</ol><a href="#/classificacao">Classificação completa</a></section>

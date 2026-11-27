@@ -260,3 +260,17 @@ h3 { font-size: 1.15rem; margin: 1.5rem 0 .5rem; }
 .abas a { padding: .4rem .75rem; border: 1px solid #9E9E9E; border-radius: 99px; color: var(--texto); text-decoration: none; font-weight: 600; font-size: .95rem; }
 .abas a[aria-current="page"] { background: var(--preto); border-color: var(--preto); color: var(--branco); }
 .contas .acoes input { min-height: 38px; }
+
+/* ---------- Fase 5: lista de presença ---------- */
+.cartao-proxima { border: 2px solid var(--preto); border-left: 8px solid var(--verde); padding: .75rem 1rem; margin: 0 0 1.25rem; }
+.cartao-proxima h2 { margin: 0 0 .3rem; font-size: 1.35rem; }
+.cartao-proxima p:last-child { margin-bottom: 0; }
+.lista-nomes { list-style: none; padding: 0; margin: 0 0 1rem; }
+.lista-nomes li { display: flex; align-items: center; gap: .6rem; padding: .4rem 0; border-bottom: 1px solid var(--linha); }
+.lista-nomes .pos { width: 1.8rem; text-align: right; color: var(--texto-suave); font-variant-numeric: tabular-nums; }
+.lista-nomes .botao { margin-left: auto; }
+.lista-presenca { list-style: none; padding: 0; margin: 0 0 1rem; }
+.lista-presenca li { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .55rem 0; border-bottom: 1px solid var(--linha); }
+.lista-presenca .nome { flex: 1 1 10rem; font-weight: 600; }
+.lista-presenca .acoes { display: flex; gap: .35rem; flex-wrap: wrap; }
+.aviso ul { margin: .3rem 0 0; padding-left: 1.2rem; }

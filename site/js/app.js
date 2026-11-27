@@ -2,6 +2,9 @@
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
 import { ROTAS_PUBLICAS } from './publico.js';
 import { telaPagar, minhaSituacao, abasAdmin, ROTAS_ADMIN_FIN } from './financeiro.js';
+import { telaLista, ROTAS_ADMIN_LISTA } from './lista.js';
+
+const ROTAS_ADMIN = { ...ROTAS_ADMIN_FIN, ...ROTAS_ADMIN_LISTA };
 
 const conteudo = document.getElementById('conteudo');
 const botaoConta = document.getElementById('botao-conta');
@@ -420,11 +423,12 @@ function mostrar() {
   if (ROTAS[rota]) { ROTAS[rota](); return; }
   const [base, param] = baseDaRota(rota);
   if (estado.sb && base === '/pagar') { telaPublica(telaPagar); return; }
+  if (estado.sb && base === '/lista') { telaPublica(telaLista, param); return; }
   if (estado.sb && base === '/admin' && param) {
     const [sub, param2] = param.split('/');
     if (!estado.sessao) { irPara('/entrar'); return; }
     if (estado.perfil?.papel !== 'diretoria') { render(`<h1>Admin</h1>${aviso('erro', 'Esta área é só da diretoria.')}`); return; }
-    if (ROTAS_ADMIN_FIN[sub]) { telaPublica(ROTAS_ADMIN_FIN[sub], undefined, { param2 }); return; }
+    if (ROTAS_ADMIN[sub]) { telaPublica(ROTAS_ADMIN[sub], undefined, { param2 }); return; }
   }
   if (estado.sb && ROTAS_PUBLICAS[base]) { telaPublica(ROTAS_PUBLICAS[base], param); return; }
   telaInicio();
