@@ -286,3 +286,13 @@ h3 { font-size: 1.15rem; margin: 1.5rem 0 .5rem; }
 .foto-vazia { display: inline-flex; align-items: center; justify-content: center; background: var(--fundo-suave); font-family: var(--fonte-titulo); font-size: 2.5rem; color: var(--texto-suave); }
 .foto-perfil form { flex: 1 1 14rem; }
 .foto-ficha { width: 96px; height: 96px; border-radius: 50%; object-fit: cover; border: 2px solid var(--preto); }
+
+/* ---------- Janela de ajuste de foto ---------- */
+.ajuste-foto { border: 2px solid var(--preto); border-radius: var(--raio); padding: 1rem; max-width: 26rem; width: calc(100% - 2rem); }
+.ajuste-foto::backdrop { background: rgba(0, 0, 0, .6); }
+.ajuste-foto h2 { margin-top: 0; }
+.ajuste-foto canvas { display: block; margin: .5rem auto 1rem; touch-action: none; cursor: grab; background: #222; max-width: 100%; }
+.ajuste-foto canvas:active { cursor: grabbing; }
+.ajuste-foto input[type=range] { width: 100%; min-height: 32px; padding: 0; border: 0; }
+/* Foto do vencedor: já sai recortada em 3:2, então aparece inteira */
+.foto-rodada img { max-height: none; aspect-ratio: 3 / 2; object-fit: cover; }
