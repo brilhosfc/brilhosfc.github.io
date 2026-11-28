@@ -1,5 +1,7 @@
-// Fase 6 — súmula pelo site (diretoria): times, gols, cartões, capitães, goleiros,
-// placar automático, confirmação, correção com histórico, suspensões e foto do vencedor.
+// Fase 6 — súmula pelo site (diretoria), no formato da planilha do capitão:
+// Marinho à esquerda, Bordô à direita e a lista de presença no meio. Arrasta cada
+// jogador para o time (ou toca nas setas). Gols e cartões ficam ao lado do nome.
+// Placar automático, confirmação, correção com histórico, suspensões e foto do vencedor.
 import { formatarData, limparCache } from './dados.js';
 import { abasAdmin } from './financeiro.js';
 import { formFotoRodada } from './fotos.js';
@@ -11,7 +13,7 @@ const aviso = (tipo, t) => `<div class="aviso aviso-${tipo}" role="${tipo === 'e
 const msgErro = (e) => e?.message || String(e || 'Algo deu errado.');
 const hojeISO = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 const titulo = (r) => `${r.tipo === 'avulsa' ? 'Avulsa' : `Rodada ${r.numero}`} · ${formatarData(r.data)}${r.estado === 'confirmada' ? ' ✓' : ''}`;
-const ORDEM = { A: 0, B: 1, P: 2, F: 3 };
+const MEMBRO = ['mensalista', 'goleiro', 'manutencao'];
 
 let est = null;   // estado da súmula em edição
 
@@ -34,19 +36,22 @@ async function carregar(ctx) {
   if (erro) throw erro;
   const jogadores = new Map(jog.data.map((j) => [j.id, j]));
   const pool = new Map();
-  for (const p of part.data) {
-    pool.set(p.jogador_id, { ...p, lado: p.lado || 'P' });
-  }
+  for (const p of part.data) pool.set(p.jogador_id, { ...p, lado: p.lado || 'P' });
   for (const i of ins.data) {
-    if (pool.has(i.jogador_id)) continue;
+    const ja = pool.get(i.jogador_id);
+    if (ja) { ja.ausente = i.presenca === 'ausente'; continue; }
     pool.set(i.jogador_id, {
       jogador_id: i.jogador_id, lado: 'F', funcao: i.papel === 'goleiro' ? 'goleiro' : 'linha', capitao: false,
       gols: 0, amarelos: 0, vermelhos: 0, convidado_de: i.convidado_de, ausente: i.presenca === 'ausente', reserva: i.posicao === 'reserva',
     });
   }
+  // Sempre Marinho × Bordô. Rodadas antigas guardam o uniforme de cada lado; o Marinho fica à esquerda.
+  const uniA = rod.data.uniforme_a || 'marinho';
+  const uniB = rod.data.uniforme_b || (uniA === 'bordo' ? 'marinho' : 'bordo');
+  const esq = uniB === 'marinho' && uniA !== 'marinho' ? 'B' : 'A';
   return {
     rods, rodada: rod.data, pool, jogadores, unif: unif.data, susp: susp.data,
-    uniA: rod.data.uniforme_a || 'bordo', uniB: rod.data.uniforme_b || 'marinho',
+    uniA, uniB, esq, dir: esq === 'A' ? 'B' : 'A',
     contraA: rod.data.gols_contra_a || 0, contraB: rod.data.gols_contra_b || 0,
   };
 }
@@ -57,49 +62,168 @@ const nomeDe = (id, convDe) => {
   return h && !n.includes('(') ? `${n} (${h.apelido || h.nome_exibicao})` : n;
 };
 const nomeUni = (c) => est.unif.find((u) => u.codigo === c)?.nome || c;
+const uniDe = (lado) => (lado === 'A' ? est.uniA : est.uniB);
+const nomeLado = (lado) => nomeUni(uniDe(lado));
 const placar = (lado) => [...est.pool.values()].filter((p) => p.lado === lado).reduce((s, p) => s + p.gols, 0) + (lado === 'A' ? est.contraA : est.contraB);
+const doLado = (lado) => [...est.pool.values()].filter((p) => p.lado === lado)
+  .sort((a, b) => (b.funcao === 'goleiro') - (a.funcao === 'goleiro') || nomeDe(a.jogador_id).localeCompare(nomeDe(b.jogador_id), 'pt-BR'));
 
-function stepper(campo, rotulo, valor) {
-  return `<span class="stepper"><span class="rot">${rotulo}</span>
-    <button type="button" data-menos="${campo}" aria-label="Menos ${rotulo}">−</button><output>${valor}</output>
-    <button type="button" data-mais="${campo}" aria-label="Mais ${rotulo}">+</button></span>`;
+// Põe o jogador num time (A/B), em "só presença" (P) ou de volta na lista (F)
+function mover(id, lado) {
+  const p = est.pool.get(id);
+  if (!p || p.lado === lado) return;
+  p.lado = lado;
+  if (lado === 'P' || lado === 'F') { p.gols = 0; p.amarelos = 0; p.vermelhos = 0; p.capitao = false; }
+  if (lado === 'P') p.funcao = 'linha';
+  if (lado === 'A' || lado === 'B') {
+    const outros = [...est.pool.values()].filter((x) => x.lado === lado && x !== p);
+    if (p.capitao && outros.some((x) => x.capitao)) p.capitao = false;
+    if (p.funcao === 'goleiro' && outros.some((x) => x.funcao === 'goleiro')) p.funcao = 'linha';
+  }
 }
 
-function linha(p) {
+const tags = (p) => `${p.ausente ? ' <span class="tag">ausente</span>' : ''}${p.reserva ? ' <span class="tag">reserva</span>' : ''}`;
+
+function linhaTime(p) {
   const nome = nomeDe(p.jogador_id, p.convidado_de);
-  const rot = { A: nomeUni(est.uniA), B: nomeUni(est.uniB), P: 'Presença', F: 'Não jogou' };
-  const dados = (p.lado === 'A' || p.lado === 'B') ? `<div class="sj-dados">
-      ${stepper('gols', 'Gols', p.gols)}${stepper('amarelos', 'Amarelo', p.amarelos)}${stepper('vermelhos', 'Vermelho', p.vermelhos)}
-      <label class="chk"><input type="checkbox" data-campo="goleiro" ${p.funcao === 'goleiro' ? 'checked' : ''}> Goleiro</label>
-      <label class="chk"><input type="checkbox" data-campo="capitao" ${p.capitao ? 'checked' : ''}> Capitão</label>
-    </div>` : '';
-  const corLado = p.lado === 'A' || p.lado === 'B' ? est.unif.find((u) => u.codigo === (p.lado === 'A' ? est.uniA : est.uniB))?.cor_real : null;
-  return `<li class="sj sj-${p.lado}" data-j="${p.jogador_id}" ${corLado ? `style="--cor-lado:${corLado}"` : ''}>
-      <div class="sj-topo"><span class="sj-nome">${esc(nome)}${p.ausente ? ' <span class="tag">ausente</span>' : ''}${p.reserva ? ' <span class="tag">reserva</span>' : ''}</span>
-        <span class="seg" role="group" aria-label="Onde ${esc(nome)} jogou">${['A', 'B', 'P', 'F'].map((k) => `<button type="button" data-lado="${k}" aria-pressed="${p.lado === k}">${esc(rot[k])}</button>`).join('')}</span>
-      </div>${dados}</li>`;
+  return `<li class="sm-j" data-j="${p.jogador_id}">
+    <div class="sm-j-topo"><span class="sm-alca" data-arrastar title="Arraste para mudar de time" aria-hidden="true">⠿</span>
+      <span class="sm-nome">${esc(nome)}${tags(p)}</span>
+      <button type="button" class="sm-x" data-para="F" aria-label="Tirar ${esc(nome)} do time">×</button></div>
+    <div class="sm-j-dados">
+      <span class="sm-gols"><span aria-hidden="true">⚽</span>
+        <button type="button" data-menos="gols" aria-label="Menos um gol de ${esc(nome)}">−</button>
+        <output aria-label="Gols de ${esc(nome)}">${p.gols}</output>
+        <button type="button" data-mais="gols" aria-label="Mais um gol de ${esc(nome)}">+</button></span>
+      <button type="button" class="sm-cartao sm-am${p.amarelos ? ' tem' : ''}" data-cartao="amarelos" aria-label="Amarelos de ${esc(nome)}: ${p.amarelos}. Toque para mudar">${p.amarelos || ''}</button>
+      <button type="button" class="sm-cartao sm-vm${p.vermelhos ? ' tem' : ''}" data-cartao="vermelhos" aria-label="Vermelho de ${esc(nome)}: ${p.vermelhos}. Toque para mudar">${p.vermelhos || ''}</button>
+      <button type="button" class="sm-tog" data-tog="goleiro" aria-pressed="${p.funcao === 'goleiro'}" aria-label="${esc(nome)} foi goleiro" title="Goleiro">G</button>
+      <button type="button" class="sm-tog" data-tog="capitao" aria-pressed="${!!p.capitao}" aria-label="${esc(nome)} foi capitão" title="Capitão">C</button>
+    </div></li>`;
 }
 
-function desenharLista(ctx) {
-  const lista = [...est.pool.values()].sort((a, b) => ORDEM[a.lado] - ORDEM[b.lado]
-    || (b.funcao === 'goleiro') - (a.funcao === 'goleiro') || nomeDe(a.jogador_id).localeCompare(nomeDe(b.jogador_id), 'pt-BR'));
-  const n = (l) => lista.filter((p) => p.lado === l).length;
-  ctx.el.querySelector('[data-lista-sumula]').innerHTML = lista.map(linha).join('') || '<li class="ajuda">Ninguém na lista desta pelada. Inclua os jogadores abaixo.</li>';
-  ctx.el.querySelector('[data-placar-a]').textContent = placar('A');
-  ctx.el.querySelector('[data-placar-b]').textContent = placar('B');
-  ctx.el.querySelector('[data-contagem]').textContent = `${nomeUni(est.uniA)}: ${n('A')} · ${nomeUni(est.uniB)}: ${n('B')} · presença: ${n('P')} · não jogou: ${n('F')}`;
-  ctx.el.querySelector('[data-contra-a]').textContent = est.contraA;
-  ctx.el.querySelector('[data-contra-b]').textContent = est.contraB;
+function chip(p, comX) {
+  const nome = nomeDe(p.jogador_id, p.convidado_de);
+  return `<li class="sm-chip" data-j="${p.jogador_id}" data-arrastar>
+    <button type="button" data-para="${est.esq}" aria-label="Pôr ${esc(nome)} no ${esc(nomeLado(est.esq))}">◀</button>
+    <span class="sm-nome">${p.funcao === 'goleiro' ? '🧤 ' : ''}${esc(nome)}${tags(p)}</span>
+    ${comX ? `<button type="button" data-para="F" aria-label="Voltar ${esc(nome)} para a lista">×</button>` : ''}
+    <button type="button" data-para="${est.dir}" aria-label="Pôr ${esc(nome)} no ${esc(nomeLado(est.dir))}">▶</button></li>`;
+}
+
+function colunaTime(lado, lugar) {
+  const u = est.unif.find((x) => x.codigo === uniDe(lado));
+  const jogs = doLado(lado);
+  return `<section class="sm-time sm-${lugar}" data-zona="${lado}" style="--cor:${u?.cor_real || '#555'};--cor-txt:${u?.cor_texto || '#FFF'}" aria-label="Time ${esc(nomeLado(lado))}">
+    <h2 class="sm-cab"><span>${esc(nomeLado(lado))}</span><span>${jogs.length} jog. · ${placar(lado)} gols</span></h2>
+    <ul class="sm-lista">${jogs.map(linhaTime).join('') || '<li class="sm-vazio">Arraste os jogadores para cá</li>'}</ul></section>`;
+}
+
+function desenhar(ctx) {
+  const meio = [...est.pool.values()].filter((p) => p.lado === 'F')
+    .sort((a, b) => !!a.ausente - !!b.ausente || !!a.convidado_de - !!b.convidado_de || nomeDe(a.jogador_id).localeCompare(nomeDe(b.jogador_id), 'pt-BR'));
+  const pres = doLado('P');
+  ctx.el.querySelector('[data-campo]').innerHTML = `
+    ${colunaTime(est.esq, 'esq')}
+    <div class="sm-meio">
+      <section class="sm-zona" data-zona="F" aria-label="Lista de presença">
+        <h2 class="sm-cab sm-cab-meio"><span>Lista</span><span>${meio.length}</span></h2>
+        <ul class="sm-chips">${meio.map((p) => chip(p, false)).join('') || '<li class="sm-vazio">Todos já estão nos times.</li>'}</ul>
+        <p class="ajuda sm-dica">Quem ficar aqui não jogou: não entra na súmula nem ganha ponto.</p>
+      </section>
+      <section class="sm-zona sm-pres" data-zona="P" aria-label="Só presença">
+        <h2 class="sm-cab sm-cab-meio"><span>Só presença</span><span>${pres.length}</span></h2>
+        <ul class="sm-chips">${pres.map((p) => chip(p, true)).join('') || '<li class="sm-vazio">Veio mas não jogou? Arraste para cá: ganha só o ponto de presença.</li>'}</ul>
+      </section>
+    </div>
+    ${colunaTime(est.dir, 'dir')}`;
+  for (const l of ['A', 'B']) ctx.el.querySelector(`[data-placar="${l}"]`).textContent = placar(l);
+  ctx.el.querySelector('[data-contra-out="A"]').textContent = est.contraA;
+  ctx.el.querySelector('[data-contra-out="B"]').textContent = est.contraB;
+}
+
+// Arrastar com o dedo ou o mouse (Pointer Events: funciona no celular)
+function ligarArrastar(ctx) {
+  const campo = ctx.el.querySelector('[data-campo]');
+  let d = null;
+  const rolar = () => {
+    if (!d?.ativo || !d.vy) { if (d) d.raf = 0; return; }
+    window.scrollBy(0, d.vy * 12); d.raf = requestAnimationFrame(rolar);
+  };
+  const limpar = () => {
+    if (!d) return;
+    d.fantasma?.remove(); d.zona?.classList.remove('sm-sobre'); d.item.classList.remove('sm-arrastando');
+    if (d.raf) cancelAnimationFrame(d.raf);
+    d = null;
+  };
+  campo.addEventListener('pointerdown', (ev) => {
+    const pega = ev.target.closest('[data-arrastar]');
+    if (!pega || ev.target.closest('button') || ev.button > 0) return;
+    const item = pega.closest('[data-j]');
+    d = { id: Number(item.dataset.j), item, x0: ev.clientX, y0: ev.clientY, ativo: false };
+    try { pega.setPointerCapture(ev.pointerId); } catch { /* sem captura, segue igual */ }
+  });
+  campo.addEventListener('pointermove', (ev) => {
+    if (!d) return;
+    if (!d.ativo) {
+      if (Math.hypot(ev.clientX - d.x0, ev.clientY - d.y0) < 6) return;
+      d.ativo = true;
+      d.fantasma = document.createElement('div');
+      d.fantasma.className = 'sm-fantasma';
+      d.fantasma.textContent = nomeDe(d.id, est.pool.get(d.id)?.convidado_de);
+      document.body.append(d.fantasma);
+      d.item.classList.add('sm-arrastando');
+    }
+    ev.preventDefault();
+    d.fantasma.style.transform = `translate(${ev.clientX}px, ${ev.clientY}px)`;
+    const z = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('[data-zona]') || null;
+    if (z !== d.zona) { d.zona?.classList.remove('sm-sobre'); z?.classList.add('sm-sobre'); d.zona = z; }
+    d.vy = ev.clientY < 70 ? -1 : ev.clientY > window.innerHeight - 70 ? 1 : 0;
+    if (d.vy && !d.raf) d.raf = requestAnimationFrame(rolar);
+  });
+  campo.addEventListener('pointerup', () => {
+    if (d?.ativo && d.zona) { mover(d.id, d.zona.dataset.zona); limpar(); desenhar(ctx); return; }
+    limpar();
+  });
+  campo.addEventListener('pointercancel', limpar);
+
+  // Toques: setas, ×, gols, cartões, goleiro e capitão
+  campo.addEventListener('click', (ev) => {
+    const b = ev.target.closest('button'); const li = ev.target.closest('[data-j]');
+    if (!b || !li) return;
+    const p = est.pool.get(Number(li.dataset.j));
+    if (b.dataset.para) mover(p.jogador_id, b.dataset.para);
+    else if (b.dataset.mais) p[b.dataset.mais] += 1;
+    else if (b.dataset.menos) p[b.dataset.menos] = Math.max(0, p[b.dataset.menos] - 1);
+    else if (b.dataset.cartao === 'amarelos') p.amarelos = (p.amarelos + 1) % 3;
+    else if (b.dataset.cartao === 'vermelhos') p.vermelhos = (p.vermelhos + 1) % 2;
+    else if (b.dataset.tog) {
+      const mesmoLado = [...est.pool.values()].filter((x) => x.lado === p.lado && x !== p);
+      if (b.dataset.tog === 'goleiro') {
+        p.funcao = p.funcao === 'goleiro' ? 'linha' : 'goleiro';
+        if (p.funcao === 'goleiro') mesmoLado.forEach((x) => { if (x.funcao === 'goleiro') x.funcao = 'linha'; });
+      } else {
+        p.capitao = !p.capitao;
+        if (p.capitao) mesmoLado.forEach((x) => { x.capitao = false; });
+      }
+    } else return;
+    const foco = b.getAttribute('aria-label')?.split(':')[0];
+    desenhar(ctx);
+    // devolve o foco ao mesmo botão (quem usa teclado não se perde)
+    const novo = [...ctx.el.querySelectorAll(`[data-j="${p.jogador_id}"] button`)].find((x) => x.getAttribute('aria-label')?.split(':')[0] === foco);
+    novo?.focus();
+  });
 }
 
 function descreverHistorico(h) {
   const a = h.antes || {}; const d = h.depois || {};
-  const ladoTxt = (l) => (l ? `time ${l === 'A' ? nomeUni(est.uniA) : nomeUni(est.uniB)}` : 'presença');
+  const ladoTxt = (l) => (l ? `time ${nomeLado(l)}` : 'presença');
   if (h.tabela === 'participacoes') {
     const nome = nomeDe(Number(d.jogador_id || a.jogador_id));
     if (h.operacao === 'INSERT') return `Incluiu ${nome} (${ladoTxt(d.lado)})`;
     if (h.operacao === 'DELETE') return `Tirou ${nome} (${ladoTxt(a.lado)})`;
     const mud = [];
+    if (a.lado !== d.lado) mud.push(`${ladoTxt(a.lado)} → ${ladoTxt(d.lado)}`);
     for (const [k, rot] of [['gols', 'gols'], ['amarelos', 'amarelos'], ['vermelhos', 'vermelhos']]) if (a[k] !== d[k]) mud.push(`${rot} ${a[k]} → ${d[k]}`);
     if (a.capitao !== d.capitao) mud.push(d.capitao ? 'virou capitão' : 'deixou de ser capitão');
     if (a.funcao !== d.funcao) mud.push(d.funcao === 'goleiro' ? 'virou goleiro' : 'saiu do gol');
@@ -109,7 +233,6 @@ function descreverHistorico(h) {
   if (a.estado !== d.estado && d.estado === 'confirmada') mud.push('Confirmou a súmula');
   if (a.placar_a !== d.placar_a || a.placar_b !== d.placar_b) mud.push(`Placar ${a.placar_a ?? '–'}×${a.placar_b ?? '–'} → ${d.placar_a}×${d.placar_b}`);
   if (a.foto !== d.foto) mud.push(d.foto ? 'Enviou foto do time vencedor' : 'Tirou a foto');
-  if (a.uniforme_a !== d.uniforme_a || a.uniforme_b !== d.uniforme_b) mud.push(`Uniformes: ${nomeUni(d.uniforme_a)} × ${nomeUni(d.uniforme_b)}`);
   return mud.length ? mud.join(' · ') : null;
 }
 
@@ -136,36 +259,46 @@ async function historico(ctx, r) {
     <ul>${g.linhas.map((l) => `<li>${esc(l)}</li>`).join('')}</ul></li>`).join('')}</ul>`;
 }
 
+function opcoesIncluir() {
+  const fora = [...est.jogadores.values()].filter((j) => !est.pool.has(j.id));
+  const op = (l) => l.map((j) => `<option value="${j.id}">${esc(j.nome_exibicao)}</option>`).join('');
+  return {
+    membros: op(fora.filter((j) => MEMBRO.includes(j.categoria_atual))),
+    convidados: op(fora.filter((j) => j.categoria_atual === 'convidado')),
+  };
+}
+
 async function adminSumula(ctx, mensagem = '') {
   est = await carregar(ctx);
   if (!est) { ctx.el.innerHTML = `<h1>Súmula</h1>${abasAdmin('sumula')}${mensagem}<p>Nenhuma pelada até hoje para lançar.</p>`; return; }
   const r = est.rodada;
   const confirmada = r.estado === 'confirmada';
-  const opcUni = (sel) => est.unif.map((u) => `<option value="${u.codigo}" ${u.codigo === sel ? 'selected' : ''}>${esc(u.nome)}</option>`).join('');
-  const naoNaLista = [...est.jogadores.values()].filter((j) => !est.pool.has(j.id) && j.categoria_atual !== 'saiu');
-  const membros = [...est.jogadores.values()].filter((j) => j.categoria_atual === 'mensalista');
+  const anfitrioes = [...est.jogadores.values()].filter((j) => MEMBRO.includes(j.categoria_atual));
+  const opc = opcoesIncluir();
+  const ladoPlacar = (l) => {
+    const u = est.unif.find((x) => x.codigo === uniDe(l));
+    return `<div class="lado" style="--cor:${u?.cor_real || '#555'};--cor-txt:${u?.cor_texto || '#FFF'}">
+      <span class="sm-placar-nome">${esc(nomeLado(l))}</span><span class="gols-grande" data-placar="${l}">0</span>
+      <span class="stepper"><span class="rot">Gol contra a favor</span><button type="button" data-contra="${l}:-1" aria-label="Menos um gol contra a favor do ${esc(nomeLado(l))}">−</button><output data-contra-out="${l}">0</output><button type="button" data-contra="${l}:1" aria-label="Mais um gol contra a favor do ${esc(nomeLado(l))}">+</button></span></div>`;
+  };
 
   ctx.el.innerHTML = `<h1>Súmula</h1>${abasAdmin('sumula')}${mensagem}
     <form class="filtros"><label>Pelada<select data-rod>${est.rods.map((x) => `<option value="${x.id}" ${x.id === r.id ? 'selected' : ''}>${esc(titulo(x))}</option>`).join('')}</select></label></form>
     <p>${confirmada ? '<span class="status status-pago">✓ Confirmada</span> Correções ficam no histórico.' : r.estado === 'em_andamento' ? '<span class="status status-analise">⏳ Rascunho salvo</span>' : '<span class="status status-pendente">○ Ainda não lançada</span>'}</p>
-    <section class="sumula-placar">
-      <div class="lado"><select data-uni="A" aria-label="Uniforme do time A">${opcUni(est.uniA)}</select><span class="gols-grande" data-placar-a>0</span>
-        <span class="stepper"><span class="rot">Gol contra a favor</span><button type="button" data-contra="A:-1" aria-label="Menos gol contra">−</button><output data-contra-a>0</output><button type="button" data-contra="A:1" aria-label="Mais gol contra">+</button></span></div>
-      <span class="x" aria-hidden="true">×</span>
-      <div class="lado"><select data-uni="B" aria-label="Uniforme do time B">${opcUni(est.uniB)}</select><span class="gols-grande" data-placar-b>0</span>
-        <span class="stepper"><span class="rot">Gol contra a favor</span><button type="button" data-contra="B:-1" aria-label="Menos gol contra">−</button><output data-contra-b>0</output><button type="button" data-contra="B:1" aria-label="Mais gol contra">+</button></span></div>
-    </section>
-    <p class="ajuda" data-contagem></p>
-    <p class="ajuda">Para cada um, escolha o time (ou Presença: ganha só o ponto de presença; ou Não jogou). O placar é a soma dos gols.</p>
-    <ul class="sumula-edit" data-lista-sumula></ul>
-    <h2>Incluir jogador</h2>
+    <div class="sm-largo">
+      <section class="sumula-placar">${ladoPlacar(est.esq)}<span class="x" aria-hidden="true">×</span>${ladoPlacar(est.dir)}</section>
+      <p class="ajuda">Arraste cada jogador da lista para o time (ou toque em ◀ ▶). Ao lado de cada um: ⚽ gols, cartões (toque para marcar), <strong>G</strong> goleiro e <strong>C</strong> capitão. O placar é a soma dos gols.</p>
+      <div class="sm-campo" data-campo></div>
+    </div>
+    <h2>Incluir quem não está na lista</h2>
     <div class="acoes-linha">
-      <select data-add aria-label="Jogador">${naoNaLista.map((j) => `<option value="${j.id}">${esc(j.nome_exibicao)}</option>`).join('')}</select>
-      <button class="botao botao-secundario botao-pequeno" type="button" data-incluir>Incluir</button>
+      <select data-add-membro aria-label="Mensalista">${opc.membros || '<option value="">Todos os mensalistas já estão</option>'}</select>
+      <button class="botao botao-secundario botao-pequeno" type="button" data-incluir-membro>Incluir mensalista</button>
     </div>
     <div class="acoes-linha">
-      <input data-conv-nome placeholder="Novo convidado" aria-label="Nome do novo convidado" maxlength="40">
-      <select data-conv-host aria-label="Convidado de">${membros.map((j) => `<option value="${j.id}">${esc(j.nome_exibicao)}</option>`).join('')}</select>
+      <select data-add-conv aria-label="Convidado"><option value="">Convidado novo (escrever o nome)</option>${opc.convidados}</select>
+      <input data-conv-nome placeholder="Nome do convidado novo" aria-label="Nome do convidado novo" maxlength="40">
+      <label class="chk">de <select data-conv-host aria-label="Convidado de">${anfitrioes.map((j) => `<option value="${j.id}">${esc(j.nome_exibicao)}</option>`).join('')}</select></label>
       <button class="botao botao-secundario botao-pequeno" type="button" data-conv>Incluir convidado</button>
     </div>
     <div class="acoes-linha salvar-sumula">
@@ -177,67 +310,57 @@ async function adminSumula(ctx, mensagem = '') {
         <label class="chk">Jogos <input type="number" min="0" max="20" value="${s.jogos}" data-susp-jogos="${s.id}" style="width:4.5rem"></label>
         <button class="botao botao-pequeno" type="button" data-susp="${s.id}">${s.situacao === 'em_julgamento' ? 'Decidir' : 'Atualizar'}</button></li>`).join('')}</ul>` : ''}
     <details><summary>Histórico de alterações</summary><div data-historico><p class="ajuda">Carregando…</p></div></details>`;
-  desenharLista(ctx);
+  desenhar(ctx);
+  ligarArrastar(ctx);
 
-  const lista = ctx.el.querySelector('[data-lista-sumula]');
-  lista.addEventListener('click', (ev) => {
-    const li = ev.target.closest('[data-j]'); if (!li) return;
-    const p = est.pool.get(Number(li.dataset.j));
-    const b = ev.target.closest('button');
-    if (b?.dataset.lado) {
-      p.lado = b.dataset.lado;
-      if (p.lado === 'P' || p.lado === 'F') { p.gols = 0; p.amarelos = 0; p.vermelhos = 0; p.capitao = false; if (p.lado === 'P') p.funcao = 'linha'; }
-    } else if (b?.dataset.mais) p[b.dataset.mais] += 1;
-    else if (b?.dataset.menos) p[b.dataset.menos] = Math.max(0, p[b.dataset.menos] - 1);
-    else return;
-    desenharLista(ctx);
-  });
-  lista.addEventListener('change', (ev) => {
-    const li = ev.target.closest('[data-j]'); const campo = ev.target.dataset.campo; if (!li || !campo) return;
-    const p = est.pool.get(Number(li.dataset.j));
-    const mesmoLado = [...est.pool.values()].filter((x) => x.lado === p.lado && x !== p);
-    if (campo === 'goleiro') { p.funcao = ev.target.checked ? 'goleiro' : 'linha'; if (ev.target.checked) mesmoLado.forEach((x) => { if (x.funcao === 'goleiro') x.funcao = 'linha'; }); }
-    if (campo === 'capitao') { p.capitao = ev.target.checked; if (ev.target.checked) mesmoLado.forEach((x) => { x.capitao = false; }); }
-    desenharLista(ctx);
-  });
+  const convSel = ctx.el.querySelector('[data-add-conv]');
+  const convNome = ctx.el.querySelector('[data-conv-nome]');
+  const atualizarOpcoes = () => {
+    const o = opcoesIncluir();
+    ctx.el.querySelector('[data-add-membro]').innerHTML = o.membros || '<option value="">Todos os mensalistas já estão</option>';
+    convSel.innerHTML = `<option value="">Convidado novo (escrever o nome)</option>${o.convidados}`;
+    convNome.hidden = false;
+  };
+  convSel.addEventListener('change', () => { convNome.hidden = !!convSel.value; });
+
   ctx.el.querySelectorAll('[data-contra]').forEach((b) => b.addEventListener('click', () => {
-    const [l, d] = b.dataset.contra.split(':');
-    if (l === 'A') est.contraA = Math.max(0, est.contraA + Number(d)); else est.contraB = Math.max(0, est.contraB + Number(d));
-    desenharLista(ctx);
-  }));
-  ctx.el.querySelectorAll('[data-uni]').forEach((s) => s.addEventListener('change', () => {
-    if (s.dataset.uni === 'A') est.uniA = s.value; else est.uniB = s.value;
-    desenharLista(ctx);
+    const [l, dd] = b.dataset.contra.split(':');
+    if (l === 'A') est.contraA = Math.max(0, est.contraA + Number(dd)); else est.contraB = Math.max(0, est.contraB + Number(dd));
+    desenhar(ctx);
   }));
   ctx.el.querySelector('[data-rod]').addEventListener('change', (ev) => { location.hash = `#/admin/sumula/${ev.target.value}`; });
-  ctx.el.querySelector('[data-incluir]').addEventListener('click', () => {
-    const id = Number(ctx.el.querySelector('[data-add]').value);
+  ctx.el.querySelector('[data-incluir-membro]').addEventListener('click', () => {
+    const id = Number(ctx.el.querySelector('[data-add-membro]').value);
     if (!id || est.pool.has(id)) return;
     const j = est.jogadores.get(id);
     est.pool.set(id, { jogador_id: id, lado: 'F', funcao: j.categoria_atual === 'goleiro' ? 'goleiro' : 'linha', capitao: false, gols: 0, amarelos: 0, vermelhos: 0, convidado_de: null });
-    ctx.el.querySelector(`[data-add] option[value="${id}"]`)?.remove();
-    desenharLista(ctx);
+    atualizarOpcoes(); desenhar(ctx);
   });
   ctx.el.querySelector('[data-conv]').addEventListener('click', async () => {
-    const nome = ctx.el.querySelector('[data-conv-nome]').value.trim();
-    const host = Number(ctx.el.querySelector('[data-conv-host]').value);
-    if (!nome) return;
-    const existente = [...est.jogadores.values()].find((j) => j.nome_exibicao.toLowerCase() === nome.toLowerCase());
-    let id = existente?.id;
-    if (existente && ['mensalista', 'goleiro'].includes(existente.categoria_atual)) { alert('Esse nome é de um membro. Use "Incluir jogador".'); return; }
+    const host = Number(ctx.el.querySelector('[data-conv-host]').value) || null;
+    let id = Number(convSel.value) || null;
     if (!id) {
-      const r2 = await ctx.sb.from('jogadores').insert({ nome_exibicao: nome, apelido: nome }).select('id, nome_exibicao, apelido').single();
-      if (r2.error) { alert(msgErro(r2.error)); return; }
-      id = r2.data.id; est.jogadores.set(id, { ...r2.data, categoria_atual: 'convidado' });
+      const nome = convNome.value.trim();
+      if (!nome) { convNome.focus(); return; }
+      const existente = [...est.jogadores.values()].find((j) => j.nome_exibicao.toLowerCase() === nome.toLowerCase());
+      if (existente && MEMBRO.includes(existente.categoria_atual)) { alert('Esse nome é de um mensalista. Use "Incluir mensalista".'); return; }
+      if (existente && est.pool.has(existente.id)) { alert('Esse convidado já está na súmula.'); return; }
+      id = existente?.id;
+      if (!id) {
+        const r2 = await ctx.sb.from('jogadores').insert({ nome_exibicao: nome, apelido: nome }).select('id, nome_exibicao, apelido').single();
+        if (r2.error) { alert(msgErro(r2.error)); return; }
+        id = r2.data.id; est.jogadores.set(id, { ...r2.data, categoria_atual: 'convidado' });
+      }
     }
+    if (est.pool.has(id)) return;
     est.pool.set(id, { jogador_id: id, lado: 'F', funcao: 'linha', capitao: false, gols: 0, amarelos: 0, vermelhos: 0, convidado_de: host });
-    ctx.el.querySelector('[data-conv-nome]').value = '';
-    desenharLista(ctx);
+    convNome.value = '';
+    atualizarOpcoes(); desenhar(ctx);
   });
   ctx.el.querySelectorAll('[data-salvar]').forEach((b) => b.addEventListener('click', async () => {
     const modo = b.dataset.salvar;
     const jogs = [...est.pool.values()].filter((p) => p.lado !== 'F');
-    if (modo === 'confirmar' && !confirm(`Confirmar a súmula com placar ${nomeUni(est.uniA)} ${placar('A')} × ${placar('B')} ${nomeUni(est.uniB)}? Os pontos entram na classificação.`)) return;
+    if (modo === 'confirmar' && !confirm(`Confirmar a súmula com placar ${nomeLado(est.esq)} ${placar(est.esq)} × ${placar(est.dir)} ${nomeLado(est.dir)}? Os pontos entram na classificação.`)) return;
     b.disabled = true;
     const dados = {
       uniforme_a: est.uniA, uniforme_b: est.uniB, gols_contra_a: est.contraA, gols_contra_b: est.contraB,

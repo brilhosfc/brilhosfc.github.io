@@ -300,23 +300,11 @@ h3 { font-size: 1.15rem; margin: 1.5rem 0 .5rem; }
 /* ---------- Fase 6: súmula ---------- */
 .sumula-placar { display: grid; grid-template-columns: 1fr auto 1fr; gap: .5rem; align-items: start; border: 2px solid var(--preto); padding: .75rem; margin-bottom: .5rem; }
 .sumula-placar .lado { display: flex; flex-direction: column; align-items: center; gap: .4rem; }
-.sumula-placar select { width: 100%; }
+.sumula-placar .stepper .rot { flex-basis: 100%; text-align: center; margin: 0; }
 .sumula-placar .x { align-self: center; font-family: var(--fonte-titulo); font-weight: 800; font-size: 1.6rem; }
+.sm-placar-nome { background: var(--cor); color: var(--cor-txt); font-family: var(--fonte-titulo); font-style: italic; font-weight: 800; text-transform: uppercase; padding: .1rem .7rem; border-radius: 4px; }
 .gols-grande { font-family: var(--fonte-titulo); font-style: italic; font-weight: 800; font-size: 3rem; line-height: 1; }
-.sumula-edit { list-style: none; padding: 0; margin: 0 0 1.5rem; }
-.sj { border-bottom: 1px solid var(--linha); padding: .55rem 0; }
-.sj-A { border-left: 6px solid var(--grafico-bordo); padding-left: .5rem; }
-.sj-B { border-left: 6px solid var(--grafico-azul); padding-left: .5rem; }
-.sj-P { border-left: 6px dashed #9E9E9E; padding-left: .5rem; }
-.sj-F { opacity: .75; }
-.sj-topo { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .75rem; }
-.sj-nome { flex: 1 1 9rem; font-weight: 700; }
-.seg { display: inline-flex; border: 1px solid #9E9E9E; border-radius: var(--raio); overflow: hidden; }
-.seg button { border: 0; border-right: 1px solid #9E9E9E; background: var(--branco); padding: .35rem .55rem; min-height: 38px; font: 600 .85rem var(--fonte-texto); cursor: pointer; }
-.seg button:last-child { border-right: 0; }
-.seg button[aria-pressed="true"] { background: var(--preto); color: var(--branco); }
-.sj-dados { display: flex; flex-wrap: wrap; gap: .4rem .9rem; margin-top: .45rem; align-items: center; }
-.stepper { display: inline-flex; align-items: center; gap: .25rem; }
+.stepper { display: inline-flex; align-items: center; gap: .25rem; flex-wrap: wrap; justify-content: center; }
 .stepper .rot { font-size: .85rem; color: var(--texto-suave); margin-right: .15rem; }
 .stepper button { width: 34px; height: 34px; border: 1px solid #9E9E9E; border-radius: 4px; background: var(--branco); font-size: 1.1rem; cursor: pointer; }
 .stepper output { min-width: 1.4rem; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -325,7 +313,45 @@ h3 { font-size: 1.15rem; margin: 1.5rem 0 .5rem; }
 .salvar-sumula { margin: 1rem 0 1.5rem; }
 .historico { padding-left: 1rem; }
 .historico > li { margin-bottom: .6rem; }
-.sj-A, .sj-B { border-left-color: var(--cor-lado, #555); }
+
+/* Súmula no formato da planilha: Marinho | lista | Bordô (no celular a lista vai em cima) */
+.sm-largo { width: min(calc(100vw - 2rem), 76rem); margin-left: calc((100% - min(calc(100vw - 2rem), 76rem)) / 2); }
+.sm-campo { display: grid; gap: .5rem; grid-template-columns: 1fr 1fr; grid-template-areas: "meio meio" "esq dir"; align-items: start; margin-bottom: 1rem; }
+@media (min-width: 760px) { .sm-campo { grid-template-columns: 1fr minmax(12rem, .85fr) 1fr; grid-template-areas: "esq meio dir"; } }
+.sm-esq { grid-area: esq; } .sm-dir { grid-area: dir; } .sm-meio { grid-area: meio; display: grid; gap: .5rem; }
+.sm-time, .sm-zona { border: 2px solid var(--cor, #9E9E9E); border-radius: var(--raio); background: var(--branco); min-height: 6rem; transition: box-shadow .12s; }
+.sm-zona { border-style: dashed; }
+.sm-sobre { box-shadow: 0 0 0 4px var(--verde-escuro); }
+.sm-cab { display: flex; justify-content: space-between; align-items: baseline; gap: .4rem; margin: 0; padding: .35rem .5rem; font-size: 1rem; background: var(--cor); color: var(--cor-txt); font-family: var(--fonte-titulo); font-style: italic; text-transform: uppercase; }
+.sm-cab span + span { font-family: var(--fonte-texto); font-style: normal; text-transform: none; font-size: .8rem; font-weight: 600; }
+.sm-cab-meio { background: #EDEDED; color: var(--preto); }
+.sm-lista, .sm-chips { list-style: none; margin: 0; padding: .3rem; }
+.sm-chips { display: flex; flex-wrap: wrap; gap: .3rem; }
+.sm-vazio { color: var(--texto-suave); font-size: .85rem; padding: .5rem .3rem; }
+.sm-dica { margin: 0; padding: 0 .5rem .4rem; font-size: .8rem; }
+.sm-j { border-bottom: 1px solid var(--linha); padding: .3rem .1rem .35rem; }
+.sm-j:last-child { border-bottom: 0; }
+.sm-j-topo { display: flex; align-items: center; gap: .25rem; }
+.sm-alca { touch-action: none; cursor: grab; color: #757575; font-size: 1.15rem; padding: .2rem .25rem; user-select: none; }
+.sm-nome { flex: 1; min-width: 0; font-weight: 700; font-size: .9rem; overflow-wrap: anywhere; }
+.sm-x { border: 0; background: none; font-size: 1.2rem; width: 32px; height: 32px; cursor: pointer; color: #555; }
+.sm-j-dados { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; margin-top: .15rem; }
+.sm-gols { display: inline-flex; align-items: center; gap: .15rem; }
+.sm-gols button { width: 32px; height: 32px; border: 1px solid #9E9E9E; border-radius: 4px; background: var(--branco); font-size: 1.05rem; cursor: pointer; }
+.sm-gols output { min-width: 1.3rem; text-align: center; font-weight: 800; font-variant-numeric: tabular-nums; }
+.sm-cartao { width: 24px; height: 32px; border-radius: 3px; border: 2px solid; font: 800 .85rem var(--fonte-texto); cursor: pointer; padding: 0; }
+.sm-am { border-color: #B08C00; background: #FFF8D6; color: #000; }
+.sm-am.tem { background: #F2C200; }
+.sm-vm { border-color: #B71C1C; background: #FDECEC; color: #FFF; }
+.sm-vm.tem { background: #C62828; }
+.sm-tog { width: 32px; height: 32px; border: 1px solid #9E9E9E; border-radius: 50%; background: var(--branco); font: 800 .85rem var(--fonte-texto); color: #555; cursor: pointer; }
+.sm-tog[aria-pressed="true"] { background: var(--preto); color: var(--branco); border-color: var(--preto); }
+.sm-chip { display: inline-flex; align-items: center; border: 1px solid #9E9E9E; border-radius: 999px; background: #FAFAFA; touch-action: none; cursor: grab; user-select: none; max-width: 100%; }
+.sm-chip .sm-nome { padding: 0 .15rem; font-size: .85rem; }
+.sm-chip button { border: 0; background: none; width: 30px; height: 34px; cursor: pointer; font-size: .8rem; color: #444; }
+.sm-arrastando { opacity: .35; }
+.sm-fantasma { position: fixed; left: 0; top: 0; z-index: 1000; pointer-events: none; margin: -1.2rem 0 0 -2rem; padding: .35rem .8rem; border-radius: 999px; background: var(--preto); color: var(--branco); font-weight: 700; font-size: .9rem; box-shadow: 0 4px 14px rgba(0,0,0,.3); white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { .sm-time, .sm-zona { transition: none; } }
 
 /* ---------- Fase 7: revisão de contraste (texto normal precisa de 4,5:1) ---------- */
 :root { --st-analise: #8A6200; }
