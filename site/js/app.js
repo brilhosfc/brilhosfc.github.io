@@ -1,14 +1,34 @@
 // Brilhos F.C. — app (fase 1: login, conta e admin de contas)
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
 import { ROTAS_PUBLICAS } from './publico.js';
-import { telaPagar, minhaSituacao, abasAdmin, ROTAS_ADMIN_FIN } from './financeiro.js';
+import { telaPagar, minhaSituacao, ROTAS_ADMIN_FIN } from './financeiro.js';
 import { telaLista, ROTAS_ADMIN_LISTA } from './lista.js';
 
 import { carregarMinhaFoto } from './fotos.js';
 
 import { ROTAS_ADMIN_SUMULA } from './sumula.js';
 
-const ROTAS_ADMIN = { ...ROTAS_ADMIN_FIN, ...ROTAS_ADMIN_LISTA, ...ROTAS_ADMIN_SUMULA };
+// Telas da diretoria dentro de cada aba
+const ADMIN_LISTA = { gerenciar: ROTAS_ADMIN_LISTA.lista, calendario: ROTAS_ADMIN_LISTA.calendario, sumula: ROTAS_ADMIN_SUMULA.sumula };
+
+// Abas agrupadas: cada grupo vira uma barra de subabas. 3º item: quem vê ('logado' ou 'dir').
+const GRUPOS = [
+  { secao: '/lista', abas: [['/lista', 'Lista'], ['/lista/gerenciar', 'Presença e multas', 'dir'], ['/lista/sumula', 'Súmula', 'dir'], ['/lista/calendario', 'Calendário', 'dir']] },
+  { secao: '/classificacao', abas: [['/classificacao', 'Pontos'], ['/artilharia', 'Artilharia'], ['/goleiros', 'Goleiros'], ['/cartoes', 'Cartões'], ['/estatisticas', 'Estatísticas'], ['/premiacao', 'Premiação']] },
+  { secao: '/financeiro', abas: [['/financeiro', 'Pagar'], ['/caixa', 'Caixa', 'logado'], ['/financeiro/comprovantes', 'Comprovantes', 'dir'], ['/financeiro/cobrancas', 'Cobranças', 'dir'], ['/financeiro/lancamentos', 'Despesas e entradas', 'dir'], ['/financeiro/config', 'Pix e valores', 'dir']] },
+];
+// Endereços antigos continuam funcionando
+const REDIRECIONAR = {
+  '/pagar': '/financeiro', '/admin/lista': '/lista/gerenciar', '/admin/sumula': '/lista/sumula', '/admin/calendario': '/lista/calendario',
+  '/admin/comprovantes': '/financeiro/comprovantes', '/admin/cobrancas': '/financeiro/cobrancas',
+  '/admin/lancamentos': '/financeiro/lancamentos', '/admin/config': '/financeiro/config',
+};
+const casa = (rota, h) => rota === h || rota.startsWith(h + '/');
+function abaDaRota(rota) {
+  let achou = null;
+  for (const g of GRUPOS) for (const a of g.abas) if (casa(rota, a[0]) && (!achou || a[0].length > achou.aba[0].length)) achou = { grupo: g, aba: a };
+  return achou;
+}
 
 const conteudo = document.getElementById('conteudo');
 const botaoConta = document.getElementById('botao-conta');
@@ -91,11 +111,17 @@ function atualizarNavegacao() {
   document.querySelectorAll('[data-diretoria]').forEach((a) => { a.hidden = !diretoria; });
   const rota = rotaAtual();
   const [base] = baseDaRota(rota);
-  const secao = { '/rodada': '/rodadas', '/jogador': '/jogadores' }[base] || base;
+  const achou = abaDaRota(rota);
+  const secao = achou?.grupo.secao || { '/rodada': '/rodadas', '/jogador': '/jogadores' }[base] || base;
   document.querySelectorAll('.secoes a').forEach((a) => {
     if (a.getAttribute('href') === '#' + secao) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   });
+  // subabas do grupo (só as que a pessoa pode ver; com uma só, a barra some)
+  const barra = document.getElementById('subabas');
+  const visiveis = achou ? achou.grupo.abas.filter(([, , q]) => !q || (q === 'logado' ? logado : diretoria)) : [];
+  barra.hidden = visiveis.length < 2;
+  barra.innerHTML = barra.hidden ? '' : visiveis.map(([h, t]) => `<a href="#${h}" ${h === achou.aba[0] ? 'aria-current="page"' : ''}>${esc(t)}</a>`).join('');
 }
 
 // ---------- telas ----------
@@ -318,7 +344,6 @@ async function telaAdmin(mensagem = '') {
   const ativos = perfisR.data.filter((p) => p.papel !== 'pendente');
   render(`
     <h1>Contas</h1>
-    ${abasAdmin('')}
     ${mensagem}
     <p class="ajuda">A lista de jogadores mostra só mensalistas e goleiros. Quem nunca jogou: escolha "Jogador novo" e escreva o nome.</p>
     <h2>Aguardando aprovação (${pendentes.length})</h2>
@@ -428,14 +453,24 @@ function mostrar() {
   if (estado.carregando) return;
   const rota = rotaAtual();
   if (ROTAS[rota]) { ROTAS[rota](); return; }
+  for (const [velho, novo] of Object.entries(REDIRECIONAR)) {
+    if (casa(rota, velho)) { history.replaceState(null, '', '#' + novo + rota.slice(velho.length)); mostrar(); return; }
+  }
   const [base, param] = baseDaRota(rota);
-  if (estado.sb && base === '/pagar') { telaPublica(telaPagar); return; }
-  if (estado.sb && base === '/lista') { telaPublica(telaLista, param); return; }
-  if (estado.sb && base === '/admin' && param) {
-    const [sub, param2] = param.split('/');
-    if (!estado.sessao) { irPara('/entrar'); return; }
-    if (estado.perfil?.papel !== 'diretoria') { render(`<h1>Admin</h1>${aviso('erro', 'Esta área é só da diretoria.')}`); return; }
-    if (ROTAS_ADMIN[sub]) { telaPublica(ROTAS_ADMIN[sub], undefined, { param2 }); return; }
+  const exigeDiretoria = () => {
+    if (!estado.sessao) { irPara('/entrar'); return false; }
+    if (estado.perfil?.papel !== 'diretoria') { render(aviso('erro', 'Esta área é só da diretoria.')); return false; }
+    return true;
+  };
+  if (estado.sb && base === '/financeiro') {
+    const [sub, param2] = (param || '').split('/');
+    if (!sub) { telaPublica(telaPagar); return; }
+    if (ROTAS_ADMIN_FIN[sub]) { if (exigeDiretoria()) telaPublica(ROTAS_ADMIN_FIN[sub], undefined, { param2 }); return; }
+  }
+  if (estado.sb && base === '/lista') {
+    const [sub, param2] = (param || '').split('/');
+    if (ADMIN_LISTA[sub]) { if (exigeDiretoria()) telaPublica(ADMIN_LISTA[sub], undefined, { param2 }); return; }
+    telaPublica(telaLista, param); return;
   }
   if (estado.sb && ROTAS_PUBLICAS[base]) { telaPublica(ROTAS_PUBLICAS[base], param); return; }
   telaInicio();

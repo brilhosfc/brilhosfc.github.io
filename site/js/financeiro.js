@@ -174,7 +174,7 @@ export async function minhaSituacao(ctx, alvo) {
       <div><dt>Em aberto</dt><dd>${dinheiro(devendo)}</dd></div>
       <div><dt>Crédito</dt><dd>${dinheiro(credito)}</dd></div>
     </dl>
-    ${devendo ? '<p><a class="botao" href="#/pagar">Pagar</a></p>' : ''}
+    ${devendo ? '<p><a class="botao" href="#/financeiro">Pagar</a></p>' : ''}
     <h3>Cobranças</h3>
     ${cob.data.length ? `<ul class="lista-fin">${cob.data.map((c) => `<li><span>${descCobranca(c)}</span><span class="num">${dinheiro(c.valor)}</span>${situacao(c, emAnalise)}</li>`).join('')}</ul>` : '<p class="ajuda">Nenhuma cobrança ainda. O financeiro pelo site começa em janeiro de 2027.</p>'}
     <h3>Meus comprovantes</h3>
@@ -183,10 +183,8 @@ export async function minhaSituacao(ctx, alvo) {
 }
 
 // ---------- Diretoria ----------
-const ABAS = [['', 'Contas'], ['lista', 'Lista do dia'], ['sumula', 'Súmula'], ['calendario', 'Calendário'], ['comprovantes', 'Comprovantes'], ['cobrancas', 'Cobranças'], ['lancamentos', 'Despesas e entradas'], ['config', 'Pix e valores']];
-export function abasAdmin(atual) {
-  return `<nav class="abas" aria-label="Áreas da diretoria">${ABAS.map(([k, t]) => `<a href="#/admin${k ? `/${k}` : ''}" ${k === atual ? 'aria-current="page"' : ''}>${t}</a>`).join('')}</nav>`;
-}
+// As áreas da diretoria agora ficam dentro de cada aba (subabas montadas em app.js)
+export function abasAdmin() { return ''; }
 
 async function nomes(sb) {
   const { data, error } = await sb.from('v_jogadores_publico').select('id, nome_exibicao, categoria_atual').order('nome_exibicao').limit(5000);
@@ -271,7 +269,7 @@ async function adminCobrancas(ctx, mensagem = '') {
       <div class="campo"><label for="nc-venc">Vence em</label><input id="nc-venc" name="venc" type="date" value="${hojeISO()}"></div>
       <button class="botao" type="submit">Lançar cobrança</button>
     </form>`;
-  ctx.el.querySelector('[data-mes]').addEventListener('change', (ev) => { location.hash = `#/admin/cobrancas/${ev.target.value}`; });
+  ctx.el.querySelector('[data-mes]').addEventListener('change', (ev) => { location.hash = `#/financeiro/cobrancas/${ev.target.value}`; });
   ctx.el.querySelector('[data-gerar]').addEventListener('click', async (ev) => {
     ev.target.disabled = true;
     const r = await ctx.sb.rpc('gerar_cobrancas_mes', { p_comp: mes });

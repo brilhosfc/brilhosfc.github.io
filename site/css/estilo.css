@@ -401,3 +401,9 @@ h3 { font-size: 1.15rem; margin: 1.5rem 0 .5rem; }
 .premio-nome { font-family: var(--fonte-titulo); font-style: italic; font-weight: 800; font-size: 1.45rem; margin: 0; }
 .premio-nome a { color: var(--texto); }
 .premio-valor { margin: 0; color: var(--texto-suave); }
+
+/* ---------- Subabas (grupos: Lista, Classificação, Financeiro) ---------- */
+.subabas { width: 100%; max-width: var(--largura); margin: .9rem auto -.4rem; padding: 0 1rem; }
+.subabas[hidden] { display: none; }
+.barra-diretoria { border: 2px dashed #9E9E9E; border-radius: var(--raio); padding: .6rem; }
+.salvo-auto { font-size: .9rem; color: var(--texto-suave); }

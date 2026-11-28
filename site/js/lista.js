@@ -55,7 +55,12 @@ async function blocoAvisos(ctx) {
 // ---------- Lista de presença ----------
 export async function telaLista(ctx, param, mensagem = '') {
   const rodadas = await proximas(ctx.sb);
-  if (!rodadas.length) { ctx.el.innerHTML = '<h1>Lista de presença</h1><p>Nenhuma pelada marcada ainda.</p>'; return; }
+  if (!rodadas.length) {
+    ctx.el.innerHTML = `<h1>Lista de presença</h1>${mensagem}
+      ${ctx.perfil?.papel === 'diretoria' ? '<p class="acoes-linha barra-diretoria"><a class="botao" href="#/lista/sumula">⚽ Lançar súmula</a></p>' : ''}
+      <p>Nenhuma pelada marcada ainda.</p>`;
+    return;
+  }
   const r = rodadas.find((x) => String(x.id) === String(param)) || rodadas[0];
   const l = await listaDe(ctx.sb, r.id);
   const agora = new Date();
@@ -83,9 +88,12 @@ export async function telaLista(ctx, param, mensagem = '') {
   else if (eu) acoes = `<p>Você está na lista ${eu.posicao === 'reserva' ? '(reserva)' : ''}. <button class="botao botao-secundario botao-pequeno" data-sair="${eu.id}">Tirar meu nome</button></p>`;
   else if (aberta) acoes = '<p><button class="botao" data-entrar>Colocar meu nome na lista</button></p>';
 
+  const diretoria = ctx.perfil?.papel === 'diretoria';
   ctx.el.innerHTML = `
     <h1>Lista de presença</h1>
     ${avisos}${mensagem}
+    ${diretoria ? `<p class="acoes-linha barra-diretoria"><a class="botao" href="#/lista/sumula">⚽ Lançar súmula</a>
+      <a class="botao botao-secundario" href="#/lista/gerenciar/${r.id}">Presença, multas e cancelar</a></p>` : ''}
     ${rodadas.length > 1 ? `<form class="filtros"><label>Pelada<select data-rodada>${rodadas.map((x) => `<option value="${x.id}" ${x.id === r.id ? 'selected' : ''}>${esc(titulo(x))}</option>`).join('')}</select></label></form>` : ''}
     <div class="faixa">${esc(titulo(r))}</div>
     <p class="ajuda">${aberta ? `Lista aberta até ${esc(quando(r.lista_fecha))}.` : agora < new Date(r.lista_abre) ? `A lista abre ${esc(quando(r.lista_abre))}.` : 'Lista fechada.'}
@@ -138,7 +146,7 @@ async function adminLista(ctx, mensagem = '') {
     .select('id, numero, tipo, data, estado, desistencia_ate, cobrar_em')
     .in('estado', ['agendada', 'em_andamento']).order('data').limit(20);
   if (error) throw error;
-  if (!rods.length) { ctx.el.innerHTML = `<h1>Lista do dia</h1>${abasAdmin('lista')}${mensagem}<p>Nenhuma pelada marcada. Crie em <a href="#/admin/calendario">Calendário</a>.</p>`; return; }
+  if (!rods.length) { ctx.el.innerHTML = `<h1>Lista do dia</h1>${abasAdmin('lista')}${mensagem}<p>Nenhuma pelada marcada. Crie em <a href="#/lista/calendario">Calendário</a>.</p>`; return; }
   const r = rods.find((x) => String(x.id) === String(ctx.param2)) || rods[0];
   const [ins, jog, multas] = await Promise.all([
     ctx.sb.from('inscricoes').select('id, jogador_id, papel, convidado_de, posicao, ordem, presenca, criado_em').eq('rodada_id', r.id).eq('situacao', 'ativa'),
@@ -169,7 +177,7 @@ async function adminLista(ctx, mensagem = '') {
     <form class="filtros"><label>Pelada<select data-rod>${rods.map((x) => `<option value="${x.id}" ${x.id === r.id ? 'selected' : ''}>${esc(titulo(x))}</option>`).join('')}</select></label></form>
     <p class="acoes-linha">
       ${meuId && !euNaLista ? '<button class="botao botao-pequeno" data-eu>Colocar meu nome</button>' : ''}
-      <a class="botao botao-secundario botao-pequeno" href="#/admin/sumula/${r.id}">Lançar súmula</a>
+      <a class="botao botao-secundario botao-pequeno" href="#/lista/sumula/${r.id}">Lançar súmula</a>
       <button class="botao botao-secundario botao-pequeno" data-cancelar-pelada>Cancelar esta pelada</button>
     </p>
     <p>${lista.filter((i) => i.papel === 'linha' && i.posicao === 'vaga').length} na lista, ${lista.filter((i) => i.posicao === 'reserva').length} na reserva, ${lista.filter((i) => i.papel === 'goleiro').length} goleiros.
@@ -189,7 +197,7 @@ async function adminLista(ctx, mensagem = '') {
         : m.julgamento === 'perdoada' ? '<span class="status status-pendente">– Perdoada</span>' : '<span class="status status-devedor">⚠ Confirmada</span>'}</li>`).join('')}</ul>
       <p class="ajuda">Multa não julgada até ${esc(quando(r.cobrar_em))} vira cobrança sozinha.</p>` : '<p class="ajuda">Nenhuma multa.</p>'}`;
   const recarregar = (m) => adminLista({ ...ctx, param2: r.id }, m);
-  ctx.el.querySelector('[data-rod]').addEventListener('change', (ev) => { location.hash = `#/admin/lista/${ev.target.value}`; });
+  ctx.el.querySelector('[data-rod]').addEventListener('change', (ev) => { location.hash = `#/lista/gerenciar/${ev.target.value}`; });
   ctx.el.querySelector('[data-eu]')?.addEventListener('click', async (ev) => {
     ev.target.disabled = true;
     const res = await ctx.sb.rpc('diretoria_inscrever', { p_rodada: r.id, p_jogador: meuId, p_goleiro: Boolean(euGoleiro) });
@@ -250,7 +258,7 @@ async function adminCalendario(ctx, mensagem = '') {
     <form class="acoes-linha" data-avulsa><input name="data" type="date" aria-label="Data da avulsa" value="${hojeISO()}"><button class="botao botao-pequeno" type="submit">Criar avulsa</button></form>
     <p class="ajuda">A lista da avulsa abre na hora e segue as mesmas regras.</p>
     <h2>Próximas peladas</h2>
-    <ul class="lista-fin">${rods.data.map((x) => `<li><span>${esc(titulo(x))}</span><a href="#/admin/lista/${x.id}">Lista</a>
+    <ul class="lista-fin">${rods.data.map((x) => `<li><span>${esc(titulo(x))}</span><a href="#/lista/gerenciar/${x.id}">Lista</a>
       <button class="botao botao-secundario botao-pequeno" data-cancelar="${x.id}">Cancelar</button></li>`).join('') || '<li class="ajuda">Nenhuma.</li>'}</ul>`;
   ctx.el.querySelectorAll('[data-gerar]').forEach((b) => b.addEventListener('click', async () => {
     b.disabled = true;

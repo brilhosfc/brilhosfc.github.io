@@ -177,6 +177,60 @@ function desenhar(ctx) {
   ctx.el.querySelector('[data-contra-out="B"]').textContent = est.contraB;
 }
 
+// ---------- Salvamento automático (rascunho) ----------
+// Enquanto a súmula não está confirmada, cada mudança é salva sozinha depois de um instante.
+// Assim dá para montar os times no começo da pelada e só lançar os gols no fim.
+const auto = { timer: 0, salvando: false, denovo: false, ctx: null };
+
+function dadosAtuais() {
+  return {
+    uniforme_a: est.uniA, uniforme_b: est.uniB, gols_contra_a: est.contraA, gols_contra_b: est.contraB,
+    jogadores: [...est.pool.values()].filter((p) => p.lado !== 'F').map((p) => ({
+      jogador_id: p.jogador_id, lado: p.lado === 'P' ? null : p.lado, funcao: p.lado === 'P' ? 'linha' : p.funcao,
+      capitao: p.capitao, gols: p.gols, amarelos: p.amarelos, vermelhos: p.vermelhos, convidado_de: p.convidado_de,
+    })),
+  };
+}
+
+function statusAuto(texto, erro = false) {
+  const el = auto.ctx?.el.querySelector('[data-auto]');
+  if (!el) return;
+  el.textContent = texto;
+  el.classList.toggle('status-devedor', erro);
+}
+
+async function salvarAuto() {
+  const ctx = auto.ctx;
+  auto.timer = 0;
+  if (!ctx || !est || est.rodada.estado === 'confirmada') return;
+  if (auto.salvando) { auto.denovo = true; return; }
+  auto.salvando = true;
+  statusAuto('Salvando…');
+  const id = est.rodada.id;
+  const res = await ctx.sb.rpc('salvar_sumula', { p_rodada: id, p_dados: dadosAtuais(), p_confirmar: false });
+  auto.salvando = false;
+  if (!est || est.rodada.id !== id) return;
+  if (res.error) statusAuto(`⚠ Não salvou: ${msgErro(res.error)}`, true);
+  else {
+    est.rodada.estado = 'em_andamento';
+    statusAuto(`✓ Rascunho salvo às ${new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`);
+  }
+  if (auto.denovo) { auto.denovo = false; salvarAuto(); }
+}
+
+function salvarJa() { if (auto.timer) { clearTimeout(auto.timer); salvarAuto(); } }
+window.addEventListener('hashchange', salvarJa);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') salvarJa(); });
+
+// Toda mudança feita na tela: redesenha e agenda o salvamento
+function mudou(ctx) {
+  desenhar(ctx);
+  if (est.rodada.estado === 'confirmada') return;   // confirmada: correções só no botão
+  clearTimeout(auto.timer);
+  statusAuto('Alterações ainda não salvas…');
+  auto.timer = setTimeout(salvarAuto, 1500);
+}
+
 // Arrastar com o dedo ou o mouse (Pointer Events: funciona no celular)
 function ligarArrastar(ctx) {
   const campo = ctx.el.querySelector('[data-campo]');
@@ -217,7 +271,7 @@ function ligarArrastar(ctx) {
     if (d.vy && !d.raf) d.raf = requestAnimationFrame(rolar);
   });
   campo.addEventListener('pointerup', () => {
-    if (d?.ativo && d.zona) { mover(d.id, d.zona.dataset.zona, d.zona.dataset.papel || ''); limpar(); desenhar(ctx); return; }
+    if (d?.ativo && d.zona) { mover(d.id, d.zona.dataset.zona, d.zona.dataset.papel || ''); limpar(); mudou(ctx); return; }
     limpar();
   });
   campo.addEventListener('pointercancel', limpar);
@@ -236,7 +290,7 @@ function ligarArrastar(ctx) {
     else if (b.dataset.sair === 'cap') p.capitao = false;
     else return;
     const foco = b.getAttribute('aria-label')?.split(':')[0];
-    desenhar(ctx);
+    mudou(ctx);
     // devolve o foco ao mesmo botão (quem usa teclado não se perde)
     const novo = [...ctx.el.querySelectorAll(`[data-j="${p.jogador_id}"] button`)].find((x) => x.getAttribute('aria-label')?.split(':')[0] === foco);
     novo?.focus();
@@ -247,7 +301,7 @@ function ligarArrastar(ctx) {
     if (!s || !s.value) return;
     const id = Number(s.value); const lado = s.dataset.lado; const papel = s.dataset.escolher;
     mover(id, lado, papel);
-    desenhar(ctx);
+    mudou(ctx);
     ctx.el.querySelector(`[data-zona="${lado}"][data-papel="${papel}"] button`)?.focus();
   });
 }
@@ -306,6 +360,7 @@ function opcoesIncluir() {
 }
 
 async function adminSumula(ctx, mensagem = '') {
+  clearTimeout(auto.timer); auto.timer = 0; auto.ctx = ctx;
   est = await carregar(ctx);
   if (!est) { ctx.el.innerHTML = `<h1>Súmula</h1>${abasAdmin('sumula')}${mensagem}<p>Nenhuma pelada até hoje para lançar.</p>`; return; }
   const r = est.rodada;
@@ -321,7 +376,9 @@ async function adminSumula(ctx, mensagem = '') {
 
   ctx.el.innerHTML = `<h1>Súmula</h1>${abasAdmin('sumula')}${mensagem}
     <form class="filtros"><label>Pelada<select data-rod>${est.rods.map((x) => `<option value="${x.id}" ${x.id === r.id ? 'selected' : ''}>${esc(titulo(x))}</option>`).join('')}</select></label></form>
-    <p>${confirmada ? '<span class="status status-pago">✓ Confirmada</span> Correções ficam no histórico.' : r.estado === 'em_andamento' ? '<span class="status status-analise">⏳ Rascunho salvo</span>' : '<span class="status status-pendente">○ Ainda não lançada</span>'}</p>
+    <p>${confirmada ? '<span class="status status-pago">✓ Confirmada</span> Correções ficam no histórico.' : r.estado === 'em_andamento' ? '<span class="status status-analise">⏳ Rascunho salvo</span>' : '<span class="status status-pendente">○ Ainda não lançada</span>'}
+      <span class="salvo-auto" data-auto role="status"></span></p>
+    ${confirmada ? '' : '<p class="ajuda">Tudo que você mexe aqui é salvo sozinho como rascunho. Monte os times no começo da pelada e, no fim, lance os gols e cartões e toque em Confirmar súmula.</p>'}
     <div class="sm-largo">
       <section class="sumula-placar">${ladoPlacar(est.esq)}<span class="x" aria-hidden="true">×</span>${ladoPlacar(est.dir)}</section>
       <p class="ajuda">Arraste cada jogador da lista para o time (ou toque em ◀ ▶). Ao lado de cada um: ⚽ gols, cartões (toque para marcar), <strong>G</strong> goleiro e <strong>C</strong> capitão. O placar é a soma dos gols.</p>
@@ -340,7 +397,7 @@ async function adminSumula(ctx, mensagem = '') {
     </div>
     <div class="acoes-linha salvar-sumula">
       ${confirmada ? '<button class="botao" type="button" data-salvar="correcao">Salvar correções</button>'
-        : '<button class="botao" type="button" data-salvar="confirmar">Confirmar súmula</button><button class="botao botao-secundario" type="button" data-salvar="rascunho">Salvar rascunho</button>'}
+        : '<button class="botao" type="button" data-salvar="confirmar">Confirmar súmula</button><button class="botao botao-secundario" type="button" data-salvar="rascunho">Salvar agora</button>'}
     </div>
     ${r.estado !== 'agendada' ? '<h2>Foto do time vencedor</h2><div data-foto-alvo></div>' : ''}
     ${est.susp.length ? `<h2>Cartão vermelho: suspensão</h2><ul class="lista-fin">${est.susp.map((s) => `<li><span><strong>${esc(nomeDe(s.jogador_id))}</strong><br><small>${s.situacao === 'em_julgamento' ? '⏳ em julgamento' : '✓ decidida'}</small></span>
@@ -363,15 +420,15 @@ async function adminSumula(ctx, mensagem = '') {
   ctx.el.querySelectorAll('[data-contra]').forEach((b) => b.addEventListener('click', () => {
     const [l, dd] = b.dataset.contra.split(':');
     if (l === 'A') est.contraA = Math.max(0, est.contraA + Number(dd)); else est.contraB = Math.max(0, est.contraB + Number(dd));
-    desenhar(ctx);
+    mudou(ctx);
   }));
-  ctx.el.querySelector('[data-rod]').addEventListener('change', (ev) => { location.hash = `#/admin/sumula/${ev.target.value}`; });
+  ctx.el.querySelector('[data-rod]').addEventListener('change', (ev) => { location.hash = `#/lista/sumula/${ev.target.value}`; });
   ctx.el.querySelector('[data-incluir-membro]').addEventListener('click', () => {
     const id = Number(ctx.el.querySelector('[data-add-membro]').value);
     if (!id || est.pool.has(id)) return;
     const j = est.jogadores.get(id);
     est.pool.set(id, { jogador_id: id, lado: 'F', funcao: j.categoria_atual === 'goleiro' ? 'goleiro' : 'linha', capitao: false, gols: 0, amarelos: 0, vermelhos: 0, convidado_de: null });
-    atualizarOpcoes(); desenhar(ctx);
+    atualizarOpcoes(); mudou(ctx);
   });
   ctx.el.querySelector('[data-conv]').addEventListener('click', async () => {
     const host = Number(ctx.el.querySelector('[data-conv-host]').value) || null;
@@ -392,20 +449,14 @@ async function adminSumula(ctx, mensagem = '') {
     if (est.pool.has(id)) return;
     est.pool.set(id, { jogador_id: id, lado: 'F', funcao: 'linha', capitao: false, gols: 0, amarelos: 0, vermelhos: 0, convidado_de: host });
     convNome.value = '';
-    atualizarOpcoes(); desenhar(ctx);
+    atualizarOpcoes(); mudou(ctx);
   });
   ctx.el.querySelectorAll('[data-salvar]').forEach((b) => b.addEventListener('click', async () => {
     const modo = b.dataset.salvar;
-    const jogs = [...est.pool.values()].filter((p) => p.lado !== 'F');
     if (modo === 'confirmar' && !confirm(`Confirmar a súmula com placar ${nomeLado(est.esq)} ${placar(est.esq)} × ${placar(est.dir)} ${nomeLado(est.dir)}? Os pontos entram na classificação.`)) return;
     b.disabled = true;
-    const dados = {
-      uniforme_a: est.uniA, uniforme_b: est.uniB, gols_contra_a: est.contraA, gols_contra_b: est.contraB,
-      jogadores: jogs.map((p) => ({
-        jogador_id: p.jogador_id, lado: p.lado === 'P' ? null : p.lado, funcao: p.lado === 'P' ? 'linha' : p.funcao,
-        capitao: p.capitao, gols: p.gols, amarelos: p.amarelos, vermelhos: p.vermelhos, convidado_de: p.convidado_de,
-      })),
-    };
+    clearTimeout(auto.timer); auto.timer = 0;
+    const dados = dadosAtuais();
     const res = await ctx.sb.rpc('salvar_sumula', { p_rodada: r.id, p_dados: dados, p_confirmar: modo === 'confirmar' });
     if (res.error) { b.disabled = false; ctx.el.querySelector('.salvar-sumula').insertAdjacentHTML('afterend', aviso('erro', msgErro(res.error))); return; }
     limparCache();
