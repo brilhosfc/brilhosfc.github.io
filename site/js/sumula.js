@@ -65,31 +65,53 @@ const nomeUni = (c) => est.unif.find((u) => u.codigo === c)?.nome || c;
 const uniDe = (lado) => (lado === 'A' ? est.uniA : est.uniB);
 const nomeLado = (lado) => nomeUni(uniDe(lado));
 const placar = (lado) => [...est.pool.values()].filter((p) => p.lado === lado).reduce((s, p) => s + p.gols, 0) + (lado === 'A' ? est.contraA : est.contraB);
-const doLado = (lado) => [...est.pool.values()].filter((p) => p.lado === lado)
-  .sort((a, b) => (b.funcao === 'goleiro') - (a.funcao === 'goleiro') || nomeDe(a.jogador_id).localeCompare(nomeDe(b.jogador_id), 'pt-BR'));
+const porNome = (a, b) => nomeDe(a.jogador_id).localeCompare(nomeDe(b.jogador_id), 'pt-BR');
+const doLado = (lado) => [...est.pool.values()].filter((p) => p.lado === lado).sort(porNome);
+// Em cada time: 1º o goleiro (pode ficar vago: a linha reveza), 2º o capitão, depois os demais
+const goleiroDe = (lado) => [...est.pool.values()].find((p) => p.lado === lado && p.funcao === 'goleiro');
+const capitaoDe = (lado) => [...est.pool.values()].find((p) => p.lado === lado && p.capitao);
+const demaisDe = (lado) => doLado(lado).filter((p) => p.funcao !== 'goleiro' && !p.capitao);
 
-// Põe o jogador num time (A/B), em "só presença" (P) ou de volta na lista (F)
-function mover(id, lado) {
+// Põe o jogador num time (A/B), em "só presença" (P) ou de volta na lista (F).
+// papel: 'gol' (vaga do goleiro), 'cap' (vaga do capitão) ou nada (demais jogadores).
+function mover(id, lado, papel = '') {
   const p = est.pool.get(id);
-  if (!p || p.lado === lado) return;
+  if (!p) return;
+  const mudouLado = p.lado !== lado;
+  if (!mudouLado && !papel && lado !== 'A' && lado !== 'B') return;
   p.lado = lado;
   if (lado === 'P' || lado === 'F') { p.gols = 0; p.amarelos = 0; p.vermelhos = 0; p.capitao = false; }
   if (lado === 'P') p.funcao = 'linha';
-  if (lado === 'A' || lado === 'B') {
-    const outros = [...est.pool.values()].filter((x) => x.lado === lado && x !== p);
-    if (p.capitao && outros.some((x) => x.capitao)) p.capitao = false;
+  if (lado !== 'A' && lado !== 'B') return;
+  const outros = [...est.pool.values()].filter((x) => x.lado === lado && x !== p);
+  if (papel === 'gol') {
+    outros.forEach((x) => { if (x.funcao === 'goleiro') x.funcao = 'linha'; });
+    p.funcao = 'goleiro'; p.capitao = false;
+  } else if (papel === 'cap') {
+    outros.forEach((x) => { x.capitao = false; });
+    p.capitao = true; p.funcao = 'linha';
+  } else if (!mudouLado) {
+    p.funcao = 'linha'; p.capitao = false;          // largou entre os demais do mesmo time
+  } else {
+    p.capitao = false;                               // chegou de fora: goleiro inscrito vai para o gol se estiver vago
     if (p.funcao === 'goleiro' && outros.some((x) => x.funcao === 'goleiro')) p.funcao = 'linha';
   }
 }
 
 const tags = (p) => `${p.ausente ? ' <span class="tag">ausente</span>' : ''}${p.reserva ? ' <span class="tag">reserva</span>' : ''}`;
 
-function linhaTime(p) {
+const LUVA = '<svg class="sm-luva" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 21v-3.2L4.3 13.6a1.6 1.6 0 0 1 2.6-1.9L8 13V5.5a1.5 1.5 0 0 1 3 0V11V3.8a1.5 1.5 0 0 1 3 0V11V4.8a1.5 1.5 0 0 1 3 0V11V7.3a1.5 1.5 0 0 1 3 0v7.2c0 2.1-.8 3.4-2 4.5V21Z"/><rect x="6.5" y="18.6" width="11.5" height="2.6" rx=".6" class="punho"/></svg>';
+
+function linhaTime(p, papel = '') {
   const nome = nomeDe(p.jogador_id, p.convidado_de);
-  return `<li class="sm-j" data-j="${p.jogador_id}">
-    <div class="sm-j-topo"><span class="sm-alca" data-arrastar title="Arraste para mudar de time" aria-hidden="true">⠿</span>
-      <span class="sm-nome">${esc(nome)}${tags(p)}</span>
-      <button type="button" class="sm-x" data-para="F" aria-label="Tirar ${esc(nome)} do time">×</button></div>
+  const marca = papel === 'gol' ? `${LUVA}<span class="sr">Goleiro:</span>`
+    : papel === 'cap' ? '<span class="sm-faixa" aria-hidden="true">C</span><span class="sr">Capitão:</span>' : '';
+  const sair = papel === 'gol' ? `<button type="button" class="sm-x" data-sair="gol" aria-label="Tirar ${esc(nome)} do gol (continua no time)">×</button>`
+    : papel === 'cap' ? `<button type="button" class="sm-x" data-sair="cap" aria-label="Tirar a faixa de capitão de ${esc(nome)} (continua no time)">×</button>`
+      : `<button type="button" class="sm-x" data-para="F" aria-label="Tirar ${esc(nome)} do time">×</button>`;
+  return `<li class="sm-j${papel ? ` sm-slot sm-slot-${papel}` : ''}" data-j="${p.jogador_id}"${papel ? ` data-zona="${p.lado}" data-papel="${papel}"` : ''}>
+    <div class="sm-j-topo"><span class="sm-alca" data-arrastar title="Arraste para mudar de lugar" aria-hidden="true">⠿</span>
+      ${marca}<span class="sm-nome">${esc(nome)}${tags(p)}</span>${sair}</div>
     <div class="sm-j-dados">
       <span class="sm-gols"><span aria-hidden="true">⚽</span>
         <button type="button" data-menos="gols" aria-label="Menos um gol de ${esc(nome)}">−</button>
@@ -97,9 +119,18 @@ function linhaTime(p) {
         <button type="button" data-mais="gols" aria-label="Mais um gol de ${esc(nome)}">+</button></span>
       <button type="button" class="sm-cartao sm-am${p.amarelos ? ' tem' : ''}" data-cartao="amarelos" aria-label="Amarelos de ${esc(nome)}: ${p.amarelos}. Toque para mudar">${p.amarelos || ''}</button>
       <button type="button" class="sm-cartao sm-vm${p.vermelhos ? ' tem' : ''}" data-cartao="vermelhos" aria-label="Vermelho de ${esc(nome)}: ${p.vermelhos}. Toque para mudar">${p.vermelhos || ''}</button>
-      <button type="button" class="sm-tog" data-tog="goleiro" aria-pressed="${p.funcao === 'goleiro'}" aria-label="${esc(nome)} foi goleiro" title="Goleiro">G</button>
-      <button type="button" class="sm-tog" data-tog="capitao" aria-pressed="${!!p.capitao}" aria-label="${esc(nome)} foi capitão" title="Capitão">C</button>
     </div></li>`;
+}
+
+// Vaga vazia de goleiro ou capitão: aceita arrastar e tem um seletor (para quem não arrasta)
+function vagaVazia(lado, papel) {
+  const cands = demaisDe(lado);
+  const txt = papel === 'gol' ? `${LUVA}<span>Sem goleiro: a linha reveza</span>` : '<span class="sm-faixa" aria-hidden="true">C</span><span>Capitão</span>';
+  const rotulo = papel === 'gol' ? `Escolher o goleiro do ${nomeLado(lado)}` : `Escolher o capitão do ${nomeLado(lado)}`;
+  return `<li class="sm-slot sm-slot-${papel} sm-slot-vazio" data-zona="${lado}" data-papel="${papel}">
+    <div class="sm-j-topo">${txt}</div>
+    ${cands.length ? `<select data-escolher="${papel}" data-lado="${lado}" aria-label="${esc(rotulo)}"><option value="">Escolher…</option>
+      ${cands.map((p) => `<option value="${p.jogador_id}">${esc(nomeDe(p.jogador_id, p.convidado_de))}</option>`).join('')}</select>` : ''}</li>`;
 }
 
 function chip(p, comX) {
@@ -113,10 +144,14 @@ function chip(p, comX) {
 
 function colunaTime(lado, lugar) {
   const u = est.unif.find((x) => x.codigo === uniDe(lado));
-  const jogs = doLado(lado);
+  const total = doLado(lado).length;
+  const gol = goleiroDe(lado); const cap = capitaoDe(lado); const demais = demaisDe(lado);
   return `<section class="sm-time sm-${lugar}" data-zona="${lado}" style="--cor:${u?.cor_real || '#555'};--cor-txt:${u?.cor_texto || '#FFF'}" aria-label="Time ${esc(nomeLado(lado))}">
-    <h2 class="sm-cab"><span>${esc(nomeLado(lado))}</span><span>${jogs.length} jog. · ${placar(lado)} gols</span></h2>
-    <ul class="sm-lista">${jogs.map(linhaTime).join('') || '<li class="sm-vazio">Arraste os jogadores para cá</li>'}</ul></section>`;
+    <h2 class="sm-cab"><span>${esc(nomeLado(lado))}</span><span>${total} jog. · ${placar(lado)} gols</span></h2>
+    <ul class="sm-lista">
+      ${gol ? linhaTime(gol, 'gol') : vagaVazia(lado, 'gol')}
+      ${cap ? linhaTime(cap, 'cap') : vagaVazia(lado, 'cap')}
+      ${demais.map((p) => linhaTime(p)).join('') || '<li class="sm-vazio">Arraste os jogadores para cá</li>'}</ul></section>`;
 }
 
 function desenhar(ctx) {
@@ -182,7 +217,7 @@ function ligarArrastar(ctx) {
     if (d.vy && !d.raf) d.raf = requestAnimationFrame(rolar);
   });
   campo.addEventListener('pointerup', () => {
-    if (d?.ativo && d.zona) { mover(d.id, d.zona.dataset.zona); limpar(); desenhar(ctx); return; }
+    if (d?.ativo && d.zona) { mover(d.id, d.zona.dataset.zona, d.zona.dataset.papel || ''); limpar(); desenhar(ctx); return; }
     limpar();
   });
   campo.addEventListener('pointercancel', limpar);
@@ -197,21 +232,23 @@ function ligarArrastar(ctx) {
     else if (b.dataset.menos) p[b.dataset.menos] = Math.max(0, p[b.dataset.menos] - 1);
     else if (b.dataset.cartao === 'amarelos') p.amarelos = (p.amarelos + 1) % 3;
     else if (b.dataset.cartao === 'vermelhos') p.vermelhos = (p.vermelhos + 1) % 2;
-    else if (b.dataset.tog) {
-      const mesmoLado = [...est.pool.values()].filter((x) => x.lado === p.lado && x !== p);
-      if (b.dataset.tog === 'goleiro') {
-        p.funcao = p.funcao === 'goleiro' ? 'linha' : 'goleiro';
-        if (p.funcao === 'goleiro') mesmoLado.forEach((x) => { if (x.funcao === 'goleiro') x.funcao = 'linha'; });
-      } else {
-        p.capitao = !p.capitao;
-        if (p.capitao) mesmoLado.forEach((x) => { x.capitao = false; });
-      }
-    } else return;
+    else if (b.dataset.sair === 'gol') p.funcao = 'linha';
+    else if (b.dataset.sair === 'cap') p.capitao = false;
+    else return;
     const foco = b.getAttribute('aria-label')?.split(':')[0];
     desenhar(ctx);
     // devolve o foco ao mesmo botão (quem usa teclado não se perde)
     const novo = [...ctx.el.querySelectorAll(`[data-j="${p.jogador_id}"] button`)].find((x) => x.getAttribute('aria-label')?.split(':')[0] === foco);
     novo?.focus();
+  });
+  // Vaga vazia de goleiro/capitão: escolher pelo seletor
+  campo.addEventListener('change', (ev) => {
+    const s = ev.target.closest('[data-escolher]');
+    if (!s || !s.value) return;
+    const id = Number(s.value); const lado = s.dataset.lado; const papel = s.dataset.escolher;
+    mover(id, lado, papel);
+    desenhar(ctx);
+    ctx.el.querySelector(`[data-zona="${lado}"][data-papel="${papel}"] button`)?.focus();
   });
 }
 

@@ -335,11 +335,11 @@ h3 { font-size: 1.15rem; margin: 1.5rem 0 .5rem; }
 .sm-alca { touch-action: none; cursor: grab; color: #757575; font-size: 1.15rem; padding: .2rem .25rem; user-select: none; }
 .sm-nome { flex: 1; min-width: 0; font-weight: 700; font-size: .9rem; overflow-wrap: anywhere; }
 .sm-x { border: 0; background: none; font-size: 1.2rem; width: 32px; height: 32px; cursor: pointer; color: #555; }
-.sm-j-dados { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; margin-top: .15rem; }
-.sm-gols { display: inline-flex; align-items: center; gap: .15rem; }
-.sm-gols button { width: 32px; height: 32px; border: 1px solid #9E9E9E; border-radius: 4px; background: var(--branco); font-size: 1.05rem; cursor: pointer; }
-.sm-gols output { min-width: 1.3rem; text-align: center; font-weight: 800; font-variant-numeric: tabular-nums; }
-.sm-cartao { width: 24px; height: 32px; border-radius: 3px; border: 2px solid; font: 800 .85rem var(--fonte-texto); cursor: pointer; padding: 0; }
+.sm-j-dados { display: flex; flex-wrap: nowrap; align-items: center; gap: .2rem; margin-top: .15rem; }
+.sm-gols { display: inline-flex; align-items: center; gap: .1rem; }
+.sm-gols button { width: 30px; height: 32px; border: 1px solid #9E9E9E; border-radius: 4px; background: var(--branco); font-size: 1.05rem; cursor: pointer; }
+.sm-gols output { min-width: 1.1rem; text-align: center; font-weight: 800; font-variant-numeric: tabular-nums; }
+.sm-cartao { width: 22px; height: 30px; flex: none; border-radius: 3px; border: 2px solid; font: 800 .85rem var(--fonte-texto); cursor: pointer; padding: 0; }
 .sm-am { border-color: #B08C00; background: #FFF8D6; color: #000; }
 .sm-am.tem { background: #F2C200; }
 .sm-vm { border-color: #B71C1C; background: #FDECEC; color: #FFF; }
@@ -349,6 +349,15 @@ h3 { font-size: 1.15rem; margin: 1.5rem 0 .5rem; }
 .sm-chip { display: inline-flex; align-items: center; border: 1px solid #9E9E9E; border-radius: 999px; background: #FAFAFA; touch-action: none; cursor: grab; user-select: none; max-width: 100%; }
 .sm-chip .sm-nome { padding: 0 .15rem; font-size: .85rem; }
 .sm-chip button { border: 0; background: none; width: 30px; height: 34px; cursor: pointer; font-size: .8rem; color: #444; }
+/* Vagas fixas: 1º goleiro (luva), 2º capitão (faixa branca com C) */
+.sm-slot { background: color-mix(in srgb, var(--cor) 7%, #FFF); }
+.sm-slot-vazio { border: 1px dashed color-mix(in srgb, var(--cor) 55%, #FFF); border-radius: 6px; margin: .15rem 0 .3rem; padding: .35rem .4rem; color: var(--texto-suave); font-size: .85rem; }
+.sm-slot-vazio .sm-j-topo { gap: .4rem; }
+.sm-slot-vazio select { width: 100%; margin-top: .3rem; font-size: .85rem; min-height: 34px; padding: .2rem .4rem; }
+.sm-slot.sm-sobre { box-shadow: inset 0 0 0 3px var(--verde-escuro); }
+.sm-luva { width: 22px; height: 22px; flex: none; fill: var(--cor); }
+.sm-luva .punho { fill: #FFF; stroke: var(--cor); stroke-width: 1; }
+.sm-faixa { flex: none; display: inline-grid; place-items: center; min-width: 26px; height: 18px; padding: 0 4px; background: #FFF; border: 1.5px solid var(--cor); border-radius: 3px; color: var(--cor); font: italic 800 .8rem var(--fonte-titulo); line-height: 1; }
 .sm-arrastando { opacity: .35; }
 .sm-fantasma { position: fixed; left: 0; top: 0; z-index: 1000; pointer-events: none; margin: -1.2rem 0 0 -2rem; padding: .35rem .8rem; border-radius: 999px; background: var(--preto); color: var(--branco); font-weight: 700; font-size: .9rem; box-shadow: 0 4px 14px rgba(0,0,0,.3); white-space: nowrap; }
 @media (prefers-reduced-motion: reduce) { .sm-time, .sm-zona { transition: none; } }
