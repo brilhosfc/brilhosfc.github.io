@@ -1,6 +1,6 @@
 // Brilhos F.C. — app (fase 1: login, conta e admin de contas)
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
-import { ROTAS_PUBLICAS } from './publico.js';
+import { ROTAS_PUBLICAS, resumoFicha } from './publico.js';
 import { telaPagar, minhaSituacao, ROTAS_ADMIN_FIN } from './financeiro.js';
 import { telaLista, ROTAS_ADMIN_LISTA } from './lista.js';
 
@@ -13,13 +13,13 @@ const ADMIN_LISTA = { gerenciar: ROTAS_ADMIN_LISTA.lista, calendario: ROTAS_ADMI
 
 // Abas agrupadas: cada grupo vira uma barra de subabas. 3º item: quem vê ('logado' ou 'dir').
 const GRUPOS = [
-  { secao: '/lista', abas: [['/lista', 'Lista'], ['/lista/gerenciar', 'Presença e multas', 'dir'], ['/lista/sumula', 'Súmula', 'dir'], ['/lista/calendario', 'Calendário', 'dir']] },
+  { secao: '/lista', abas: [['/lista', 'Lista'], ['/lista/sumula', 'Súmula', 'dir'], ['/lista/calendario', 'Calendário', 'dir']] },
   { secao: '/classificacao', abas: [['/classificacao', 'Pontos'], ['/artilharia', 'Artilharia'], ['/goleiros', 'Goleiros'], ['/cartoes', 'Cartões'], ['/estatisticas', 'Estatísticas'], ['/premiacao', 'Premiação']] },
   { secao: '/financeiro', abas: [['/financeiro', 'Pagar'], ['/caixa', 'Caixa', 'logado'], ['/financeiro/comprovantes', 'Comprovantes', 'dir'], ['/financeiro/cobrancas', 'Cobranças', 'dir'], ['/financeiro/lancamentos', 'Despesas e entradas', 'dir'], ['/financeiro/config', 'Pix e valores', 'dir']] },
 ];
 // Endereços antigos continuam funcionando
 const REDIRECIONAR = {
-  '/pagar': '/financeiro', '/admin/lista': '/lista/gerenciar', '/admin/sumula': '/lista/sumula', '/admin/calendario': '/lista/calendario',
+  '/pagar': '/financeiro', '/admin/lista': '/lista', '/admin/sumula': '/lista/sumula', '/admin/calendario': '/lista/calendario',
   '/admin/comprovantes': '/financeiro/comprovantes', '/admin/cobrancas': '/financeiro/cobrancas',
   '/admin/lancamentos': '/financeiro/lancamentos', '/admin/config': '/financeiro/config',
 };
@@ -252,11 +252,14 @@ function telaConta() {
     <h1>Minha conta</h1>
     <p class="ajuda">${esc(p.email)}</p>
     ${situacao}
+    <section data-ficha></section>
     <div data-situacao></div>
     <button class="botao botao-secundario" id="sair">Sair</button>
   `);
   document.getElementById('sair').addEventListener('click', sair);
   if (p.papel !== 'pendente' && p.jogador_id) {
+    const alvoFicha = conteudo.querySelector('[data-ficha]');
+    resumoFicha(contexto(), p.jogador_id).then((h) => { alvoFicha.innerHTML = h; }).catch(() => { alvoFicha.innerHTML = ''; });
     const alvo = conteudo.querySelector('[data-situacao]');
     alvo.innerHTML = '<p class="ajuda">Carregando sua situação…</p>';
     minhaSituacao(contexto(), alvo).catch((e) => { alvo.innerHTML = aviso('erro', mensagemErro(e)); });

@@ -12,8 +12,10 @@ function esc(v) {
 const aviso = (tipo, t) => `<div class="aviso aviso-${tipo}" role="${tipo === 'erro' ? 'alert' : 'status'}">${esc(t)}</div>`;
 const msgErro = (e) => e?.message || String(e || 'Algo deu errado.');
 const hojeISO = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-const titulo = (r) => `${r.tipo === 'avulsa' ? 'Avulsa' : `Rodada ${r.numero}`} · ${formatarData(r.data)}${r.estado === 'confirmada' ? ' ✓' : ''}`;
+const titulo = (r) => `${r.tipo === 'avulsa' ? 'Avulsa' : r.tipo === 'torneio' ? 'Torneio' : `Rodada ${r.numero}`} · ${formatarData(r.data)}${r.estado === 'confirmada' ? ' ✓' : ''}`;
 const MEMBRO = ['mensalista', 'goleiro', 'manutencao'];
+const TIMES = ['A', 'B', 'C'];
+const ehTime = (l) => TIMES.includes(l);
 
 let est = null;   // estado da súmula em edição
 
@@ -49,10 +51,14 @@ async function carregar(ctx) {
   const uniA = rod.data.uniforme_a || 'marinho';
   const uniB = rod.data.uniforme_b || (uniA === 'bordo' ? 'marinho' : 'bordo');
   const esq = uniB === 'marinho' && uniA !== 'marinho' ? 'B' : 'A';
+  // Torneio: 2 ou 3 times (o 3º com uniforme à escolha) e o campeão
+  const torneio = rod.data.tipo === 'torneio';
+  const uniC = rod.data.uniforme_c || (unif.data.find((u) => ![uniA, uniB].includes(u.codigo))?.codigo ?? 'amarelo');
   return {
     rods, rodada: rod.data, pool, jogadores, unif: unif.data, susp: susp.data,
-    uniA, uniB, esq, dir: esq === 'A' ? 'B' : 'A',
-    contraA: rod.data.gols_contra_a || 0, contraB: rod.data.gols_contra_b || 0,
+    uniA, uniB, uniC, esq, dir: esq === 'A' ? 'B' : 'A',
+    torneio, times: torneio ? (rod.data.times || 2) : 2, campeao: rod.data.campeao || '',
+    contra: { A: rod.data.gols_contra_a || 0, B: rod.data.gols_contra_b || 0, C: rod.data.gols_contra_c || 0 },
   };
 }
 
@@ -62,9 +68,10 @@ const nomeDe = (id, convDe) => {
   return h && !n.includes('(') ? `${n} (${h.apelido || h.nome_exibicao})` : n;
 };
 const nomeUni = (c) => est.unif.find((u) => u.codigo === c)?.nome || c;
-const uniDe = (lado) => (lado === 'A' ? est.uniA : est.uniB);
+const uniDe = (lado) => ({ A: est.uniA, B: est.uniB, C: est.uniC }[lado]);
+const timesAtivos = () => (est.times === 3 ? [est.esq, 'C', est.dir] : [est.esq, est.dir]);
 const nomeLado = (lado) => nomeUni(uniDe(lado));
-const placar = (lado) => [...est.pool.values()].filter((p) => p.lado === lado).reduce((s, p) => s + p.gols, 0) + (lado === 'A' ? est.contraA : est.contraB);
+const placar = (lado) => [...est.pool.values()].filter((p) => p.lado === lado).reduce((s, p) => s + p.gols, 0) + (est.contra[lado] || 0);
 const porNome = (a, b) => nomeDe(a.jogador_id).localeCompare(nomeDe(b.jogador_id), 'pt-BR');
 const doLado = (lado) => [...est.pool.values()].filter((p) => p.lado === lado).sort(porNome);
 // Em cada time: 1º o goleiro (pode ficar vago: a linha reveza), 2º o capitão, depois os demais
@@ -78,11 +85,11 @@ function mover(id, lado, papel = '') {
   const p = est.pool.get(id);
   if (!p) return;
   const mudouLado = p.lado !== lado;
-  if (!mudouLado && !papel && lado !== 'A' && lado !== 'B') return;
+  if (!mudouLado && !papel && !ehTime(lado)) return;
   p.lado = lado;
   if (lado === 'P' || lado === 'F') { p.gols = 0; p.amarelos = 0; p.vermelhos = 0; p.capitao = false; }
   if (lado === 'P') p.funcao = 'linha';
-  if (lado !== 'A' && lado !== 'B') return;
+  if (!ehTime(lado)) return;
   const outros = [...est.pool.values()].filter((x) => x.lado === lado && x !== p);
   if (papel === 'gol') {
     outros.forEach((x) => { if (x.funcao === 'goleiro') x.funcao = 'linha'; });
@@ -139,6 +146,7 @@ function chip(p, comX) {
     <button type="button" data-para="${est.esq}" aria-label="Pôr ${esc(nome)} no ${esc(nomeLado(est.esq))}">◀</button>
     <span class="sm-nome">${p.funcao === 'goleiro' ? '🧤 ' : ''}${esc(nome)}${tags(p)}</span>
     ${comX ? `<button type="button" data-para="F" aria-label="Voltar ${esc(nome)} para a lista">×</button>` : ''}
+    ${est.times === 3 ? `<button type="button" data-para="C" aria-label="Pôr ${esc(nome)} no ${esc(nomeLado('C'))}">▼</button>` : ''}
     <button type="button" data-para="${est.dir}" aria-label="Pôr ${esc(nome)} no ${esc(nomeLado(est.dir))}">▶</button></li>`;
 }
 
@@ -147,7 +155,7 @@ function colunaTime(lado, lugar) {
   const total = doLado(lado).length;
   const gol = goleiroDe(lado); const cap = capitaoDe(lado); const demais = demaisDe(lado);
   return `<section class="sm-time sm-${lugar}" data-zona="${lado}" style="--cor:${u?.cor_real || '#555'};--cor-txt:${u?.cor_texto || '#FFF'}" aria-label="Time ${esc(nomeLado(lado))}">
-    <h2 class="sm-cab"><span>${esc(nomeLado(lado))}</span><span>${total} jog. · ${placar(lado)} gols</span></h2>
+    <h2 class="sm-cab"><span>${est.torneio && est.campeao === lado ? '🏆 ' : ''}${esc(nomeLado(lado))}</span><span>${total} jog. · ${placar(lado)} gols</span></h2>
     <ul class="sm-lista">
       ${gol ? linhaTime(gol, 'gol') : vagaVazia(lado, 'gol')}
       ${cap ? linhaTime(cap, 'cap') : vagaVazia(lado, 'cap')}
@@ -158,7 +166,9 @@ function desenhar(ctx) {
   const meio = [...est.pool.values()].filter((p) => p.lado === 'F')
     .sort((a, b) => !!a.ausente - !!b.ausente || !!a.convidado_de - !!b.convidado_de || nomeDe(a.jogador_id).localeCompare(nomeDe(b.jogador_id), 'pt-BR'));
   const pres = doLado('P');
-  ctx.el.querySelector('[data-campo]').innerHTML = `
+  const campo = ctx.el.querySelector('[data-campo]');
+  campo.classList.toggle('sm-tres', est.times === 3);
+  campo.innerHTML = `
     ${colunaTime(est.esq, 'esq')}
     <div class="sm-meio">
       <section class="sm-zona" data-zona="F" aria-label="Lista de presença">
@@ -171,10 +181,14 @@ function desenhar(ctx) {
         <ul class="sm-chips">${pres.map((p) => chip(p, true)).join('') || '<li class="sm-vazio">Veio mas não jogou? Arraste para cá: ganha só o ponto de presença.</li>'}</ul>
       </section>
     </div>
-    ${colunaTime(est.dir, 'dir')}`;
-  for (const l of ['A', 'B']) ctx.el.querySelector(`[data-placar="${l}"]`).textContent = placar(l);
-  ctx.el.querySelector('[data-contra-out="A"]').textContent = est.contraA;
-  ctx.el.querySelector('[data-contra-out="B"]').textContent = est.contraB;
+    ${colunaTime(est.dir, 'dir')}
+    ${est.times === 3 ? colunaTime('C', 'c') : ''}`;
+  for (const l of TIMES) {
+    const out = ctx.el.querySelector(`[data-placar="${l}"]`);
+    if (out) out.textContent = placar(l);
+    const c = ctx.el.querySelector(`[data-contra-out="${l}"]`);
+    if (c) c.textContent = est.contra[l];
+  }
 }
 
 // ---------- Salvamento automático (rascunho) ----------
@@ -184,7 +198,8 @@ const auto = { timer: 0, salvando: false, denovo: false, ctx: null };
 
 function dadosAtuais() {
   return {
-    uniforme_a: est.uniA, uniforme_b: est.uniB, gols_contra_a: est.contraA, gols_contra_b: est.contraB,
+    uniforme_a: est.uniA, uniforme_b: est.uniB, gols_contra_a: est.contra.A, gols_contra_b: est.contra.B,
+    ...(est.torneio ? { times: est.times, uniforme_c: est.uniC, gols_contra_c: est.contra.C, campeao: est.campeao } : {}),
     jogadores: [...est.pool.values()].filter((p) => p.lado !== 'F').map((p) => ({
       jogador_id: p.jogador_id, lado: p.lado === 'P' ? null : p.lado, funcao: p.lado === 'P' ? 'linha' : p.funcao,
       capitao: p.capitao, gols: p.gols, amarelos: p.amarelos, vermelhos: p.vermelhos, convidado_de: p.convidado_de,
@@ -359,9 +374,10 @@ function opcoesIncluir() {
   };
 }
 
-async function adminSumula(ctx, mensagem = '') {
-  clearTimeout(auto.timer); auto.timer = 0; auto.ctx = ctx;
-  est = await carregar(ctx);
+async function adminSumula(ctx, mensagem = '', manter = false) {
+  if (!manter) { clearTimeout(auto.timer); auto.timer = 0; }
+  auto.ctx = ctx;
+  if (!manter || !est) est = await carregar(ctx);
   if (!est) { ctx.el.innerHTML = `<h1>Súmula</h1>${abasAdmin('sumula')}${mensagem}<p>Nenhuma pelada até hoje para lançar.</p>`; return; }
   const r = est.rodada;
   const confirmada = r.estado === 'confirmada';
@@ -380,8 +396,14 @@ async function adminSumula(ctx, mensagem = '') {
       <span class="salvo-auto" data-auto role="status"></span></p>
     ${confirmada ? '' : '<p class="ajuda">Tudo que você mexe aqui é salvo sozinho como rascunho. Monte os times no começo da pelada e, no fim, lance os gols e cartões e toque em Confirmar súmula.</p>'}
     <div class="sm-largo">
-      <section class="sumula-placar">${ladoPlacar(est.esq)}<span class="x" aria-hidden="true">×</span>${ladoPlacar(est.dir)}</section>
-      <p class="ajuda">Arraste cada jogador da lista para o time (ou toque em ◀ ▶). Ao lado de cada um: ⚽ gols, cartões (toque para marcar), <strong>G</strong> goleiro e <strong>C</strong> capitão. O placar é a soma dos gols.</p>
+      ${est.torneio ? `<div class="acoes-linha sm-torneio">
+        <label class="chk">Times <select data-times aria-label="Quantos times"><option value="2" ${est.times === 2 ? 'selected' : ''}>2 times</option><option value="3" ${est.times === 3 ? 'selected' : ''}>3 times</option></select></label>
+        ${est.times === 3 ? `<label class="chk">3º time <select data-uni-c aria-label="Uniforme do 3º time">${est.unif.filter((u) => ![est.uniA, est.uniB].includes(u.codigo)).map((u) => `<option value="${u.codigo}" ${u.codigo === est.uniC ? 'selected' : ''}>${esc(u.nome)}</option>`).join('')}</select></label>` : ''}
+        <label class="chk">🏆 Campeão <select data-campeao aria-label="Time campeão"><option value="">Ainda não</option>${timesAtivos().map((l) => `<option value="${l}" ${est.campeao === l ? 'selected' : ''}>${esc(nomeLado(l))}</option>`).join('')}</select></label>
+      </div>
+      <p class="ajuda">Torneio: não conta na classificação da temporada. Gols e cartões ficam na súmula do torneio.</p>` : ''}
+      <section class="sumula-placar${est.times === 3 ? ' tres' : ''}">${timesAtivos().map(ladoPlacar).join('<span class="x" aria-hidden="true">×</span>')}</section>
+      <p class="ajuda">Arraste cada jogador da lista para o time (ou toque em ◀ ▶${est.times === 3 ? ' ▼' : ''}). Em cada time, o 1º lugar é do goleiro (luva) e o 2º do capitão (faixa C). Ao lado de cada um: ⚽ gols e cartões (toque para marcar). O placar é a soma dos gols.</p>
       <div class="sm-campo" data-campo></div>
     </div>
     <h2>Incluir quem não está na lista</h2>
@@ -419,9 +441,23 @@ async function adminSumula(ctx, mensagem = '') {
 
   ctx.el.querySelectorAll('[data-contra]').forEach((b) => b.addEventListener('click', () => {
     const [l, dd] = b.dataset.contra.split(':');
-    if (l === 'A') est.contraA = Math.max(0, est.contraA + Number(dd)); else est.contraB = Math.max(0, est.contraB + Number(dd));
+    est.contra[l] = Math.max(0, est.contra[l] + Number(dd));
     mudou(ctx);
   }));
+  // Torneio: trocar 2/3 times e o uniforme do 3º redesenha a tela inteira (o rascunho é salvo antes)
+  const refazer = async () => {
+    await adminSumula({ ...ctx, param2: r.id }, '', true);   // redesenha sem perder o que está na tela
+    mudou(auto.ctx);                                         // e agenda o salvamento do rascunho
+  };
+  ctx.el.querySelector('[data-times]')?.addEventListener('change', (ev) => {
+    const n = Number(ev.target.value);
+    if (n === 2 && doLado('C').length && !confirm(`Voltar para 2 times? Os ${doLado('C').length} jogadores do ${nomeLado('C')} voltam para a lista.`)) { ev.target.value = '3'; return; }
+    if (n === 2) { doLado('C').forEach((p) => mover(p.jogador_id, 'F')); est.contra.C = 0; if (est.campeao === 'C') est.campeao = ''; }
+    est.times = n;
+    refazer();
+  });
+  ctx.el.querySelector('[data-uni-c]')?.addEventListener('change', (ev) => { est.uniC = ev.target.value; refazer(); });
+  ctx.el.querySelector('[data-campeao]')?.addEventListener('change', (ev) => { est.campeao = ev.target.value; mudou(ctx); });
   ctx.el.querySelector('[data-rod]').addEventListener('change', (ev) => { location.hash = `#/lista/sumula/${ev.target.value}`; });
   ctx.el.querySelector('[data-incluir-membro]').addEventListener('click', () => {
     const id = Number(ctx.el.querySelector('[data-add-membro]').value);
@@ -453,14 +489,17 @@ async function adminSumula(ctx, mensagem = '') {
   });
   ctx.el.querySelectorAll('[data-salvar]').forEach((b) => b.addEventListener('click', async () => {
     const modo = b.dataset.salvar;
-    if (modo === 'confirmar' && !confirm(`Confirmar a súmula com placar ${nomeLado(est.esq)} ${placar(est.esq)} × ${placar(est.dir)} ${nomeLado(est.dir)}? Os pontos entram na classificação.`)) return;
+    if (modo === 'confirmar' && est.torneio && !est.campeao && !confirm('Ainda não escolheu o campeão. Confirmar mesmo assim?')) return;
+    if (modo === 'confirmar' && !confirm(est.torneio
+      ? `Confirmar o torneio? ${timesAtivos().map((l) => `${nomeLado(l)} ${placar(l)} gols`).join(' · ')}${est.campeao ? ` · Campeão: ${nomeLado(est.campeao)}` : ''}`
+      : `Confirmar a súmula com placar ${nomeLado(est.esq)} ${placar(est.esq)} × ${placar(est.dir)} ${nomeLado(est.dir)}? Os pontos entram na classificação.`)) return;
     b.disabled = true;
     clearTimeout(auto.timer); auto.timer = 0;
     const dados = dadosAtuais();
     const res = await ctx.sb.rpc('salvar_sumula', { p_rodada: r.id, p_dados: dados, p_confirmar: modo === 'confirmar' });
     if (res.error) { b.disabled = false; ctx.el.querySelector('.salvar-sumula').insertAdjacentHTML('afterend', aviso('erro', msgErro(res.error))); return; }
     limparCache();
-    adminSumula({ ...ctx, param2: r.id }, aviso('ok', modo === 'confirmar' ? 'Súmula confirmada. Pontos computados.' : modo === 'correcao' ? 'Correções salvas.' : 'Rascunho salvo.'));
+    adminSumula({ ...ctx, param2: r.id }, aviso('ok', modo === 'confirmar' ? (est.torneio ? 'Torneio confirmado.' : 'Súmula confirmada. Pontos computados.') : modo === 'correcao' ? 'Correções salvas.' : 'Rascunho salvo.'));
   }));
   ctx.el.querySelectorAll('[data-susp]').forEach((b) => b.addEventListener('click', async () => {
     const jogos = Number(ctx.el.querySelector(`[data-susp-jogos="${b.dataset.susp}"]`).value);

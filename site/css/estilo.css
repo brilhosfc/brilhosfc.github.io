@@ -41,7 +41,7 @@ body {
   flex-direction: column;
 }
 main { flex: 1; width: 100%; max-width: var(--largura); margin: 0 auto; padding: 1.25rem 1rem 3rem; }
-main:focus { outline: none; }
+main:focus, main:focus-visible, #conteudo:focus-visible { outline: none; box-shadow: none; }
 
 h1, h2, h3 {
   font-family: var(--fonte-titulo);
@@ -407,3 +407,13 @@ h3 { font-size: 1.15rem; margin: 1.5rem 0 .5rem; }
 .subabas[hidden] { display: none; }
 .barra-diretoria { border: 2px dashed #9E9E9E; border-radius: var(--raio); padding: .6rem; }
 .salvo-auto { font-size: .9rem; color: var(--texto-suave); }
+
+/* Torneio: 3º time embaixo, ocupando a largura toda */
+.sm-c { grid-area: c; }
+.sm-campo.sm-tres { grid-template-areas: "meio meio" "esq dir" "c c"; }
+@media (min-width: 760px) { .sm-campo.sm-tres { grid-template-areas: "esq meio dir" "c c c"; } }
+.sumula-placar.tres { grid-template-columns: 1fr auto 1fr auto 1fr; }
+.sm-torneio { margin-bottom: .5rem; }
+.painel-dir { margin-top: 1.5rem; }
+.painel-dir h2 { margin-top: 0; }
+.campeao-tag { font-weight: 700; }

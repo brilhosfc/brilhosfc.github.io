@@ -128,7 +128,13 @@ async function telaInicio(ctx) {
 async function telaRodadas(ctx) {
   const d = await preparar(ctx);
   const lista = d.confirmadas.filter(porMes()).slice().reverse();
+  const torneios = d.torneios.slice().reverse().map((r) => {
+    const camp = r.campeao && d.unif.get({ A: r.uniforme_a, B: r.uniforme_b, C: r.uniforme_c }[r.campeao]);
+    return `<li><a href="#/rodada/${r.id}"><span class="rod-num">🏆</span><span class="rod-data">${formatarData(r.data)}</span>
+      <span class="rod-placar"><strong>Torneio de fim de ano</strong>${camp ? ` · campeão: ${esc(camp.nome)}` : ''}</span></a></li>`;
+  }).join('');
   ctx.el.innerHTML = `<h1>Rodadas</h1>${barraFiltros(d)}
+    ${torneios ? `<ul class="lista-rodadas">${torneios}</ul>` : ''}
     <ul class="lista-rodadas">${lista.map((r) => {
       const ua = d.unif.get(r.uniforme_a); const ub = d.unif.get(r.uniforme_b);
       return `<li><a href="#/rodada/${r.id}"><span class="rod-num">R${r.numero}</span>
@@ -143,6 +149,7 @@ async function telaRodada(ctx, id) {
   const d = await preparar(ctx);
   const r = d.rod.get(Number(id));
   if (!r) { ctx.el.innerHTML = '<h1>Rodada</h1><p>Rodada não encontrada.</p>'; return; }
+  if (r.tipo === 'torneio') { telaTorneio(ctx, d, r, id); return; }
   const idx = d.confirmadas.indexOf(r);
   const ant = d.confirmadas[idx - 1]; const prox = d.confirmadas[idx + 1];
   const lado = (L, golsContra) => {
@@ -176,6 +183,59 @@ async function telaRodada(ctx, id) {
   if (alvoFoto) {
     formFotoRodada(ctx, r, alvoFoto, () => { limparCache(); telaRodada(ctx, id); });
   }
+}
+
+// Torneio de fim de ano: 2 ou 3 times, gols de cada um e o campeão (não conta na classificação)
+function telaTorneio(ctx, d, r, id) {
+  const lados = r.times === 3 ? ['A', 'B', 'C'] : ['A', 'B'];
+  const uni = { A: r.uniforme_a, B: r.uniforme_b, C: r.uniforme_c };
+  const gols = { A: r.placar_a, B: r.placar_b, C: r.placar_c };
+  const contra = { A: r.gols_contra_a, B: r.gols_contra_b, C: r.gols_contra_c };
+  const time = (L) => {
+    const u = d.unif.get(uni[L]);
+    const ps = r.part.filter((p) => p.lado === L).sort((a, b) => (b.funcao === 'goleiro') - (a.funcao === 'goleiro') || b.capitao - a.capitao || b.gols - a.gols);
+    return `<section class="sumula-time" style="--cor:${u?.cor_real || '#555'}">
+      <h2>${r.campeao === L ? '🏆 ' : ''}${esc(u?.nome || `Time ${L}`)} <span class="res-txt">${gols[L] ?? 0} gols${r.campeao === L ? ' · campeão' : ''}</span></h2>
+      <ul>${ps.map((p) => `<li>${linkJogador(p.jogador_id, nomeDe(d, p.jogador_id, p.convidado_de))}
+        ${p.funcao === 'goleiro' ? '<span class="tag">goleiro</span>' : ''}${p.capitao ? '<span class="tag">capitão</span>' : ''}
+        ${p.gols ? `<span class="gols-j" aria-label="${p.gols} gol${p.gols > 1 ? 's' : ''}">⚽ ${p.gols}</span>` : ''}
+        ${p.amarelos ? `<span class="cartao amarelo" aria-label="${p.amarelos} amarelo">${p.amarelos > 1 ? p.amarelos : ''}</span>` : ''}
+        ${p.vermelhos ? `<span class="cartao vermelho" aria-label="${p.vermelhos} vermelho">${p.vermelhos > 1 ? p.vermelhos : ''}</span>` : ''}</li>`).join('')}
+        ${contra[L] ? `<li class="ajuda">Gol contra a favor: ${contra[L]}</li>` : ''}</ul></section>`;
+  };
+  const camp = r.campeao && d.unif.get(uni[r.campeao]);
+  const diretoria = ctx.perfil?.papel === 'diretoria';
+  ctx.el.innerHTML = `<p><a href="#/rodadas">← Rodadas</a></p>
+    <div class="faixa">Torneio de fim de ano · ${formatarData(r.data, { weekday: 'short', day: '2-digit', month: '2-digit' })}</div>
+    <p>${camp ? `<strong class="campeao-tag">🏆 Campeão: ${esc(camp.nome)}</strong>` : 'Campeão ainda não marcado.'} <span class="ajuda">Não conta na classificação da temporada.</span></p>
+    ${r.foto ? `<figure class="foto-rodada"><img src="${esc(urlFoto(ctx.sb, r.foto))}" alt="Time campeão do torneio" loading="lazy"><figcaption>Campeão do torneio</figcaption></figure>` : ''}
+    ${diretoria ? '<div data-foto-rodada-alvo></div>' : ''}
+    <div class="duas-colunas">${lados.map(time).join('')}</div>`;
+  const alvoFoto = ctx.el.querySelector('[data-foto-rodada-alvo]');
+  if (alvoFoto) formFotoRodada(ctx, r, alvoFoto, () => { limparCache(); telaRodada(ctx, id); });
+}
+
+// Resumo da ficha para "Minha conta": números da temporada e link para a ficha completa
+export async function resumoFicha(ctx, jogadorId) {
+  const d = await preparar(ctx);
+  const j = d.jog.get(Number(jogadorId));
+  if (!j) return '';
+  const s = estatisticas(d);
+  const x = s.get(j.id);
+  const link = `<p><a class="botao botao-secundario" href="#/jogador/${j.id}">Ver ficha completa</a></p>`;
+  if (!x) return `<h2>Minha ficha · ${filtro.ano}</h2><p>Sem jogos em ${filtro.ano}.</p>${link}`;
+  const mens = [...s.values()].filter((y) => y.categoria === 'mensalista' && y.jogosMens > 0);
+  const pos = classificar(mens, (y) => [y.pontosMens, y.vMens, y.golsMens]).find((y) => y.id === j.id)?.pos;
+  const art = classificar(mens.filter((y) => y.golsMens > 0), (y) => [y.golsMens]).find((y) => y.id === j.id)?.pos;
+  return `<h2>Minha ficha · ${filtro.ano}</h2>
+    <dl class="numeros">
+      ${pos ? `<div><dt>Classificação</dt><dd>${pos}º</dd></div>` : ''}
+      <div><dt>Pontos</dt><dd>${x.pontos}</dd></div>
+      <div><dt>Jogos</dt><dd>${x.jogos}</dd></div>
+      <div><dt>Gols</dt><dd>${x.gols}${art ? ` <small>(${art}º)</small>` : ''}</dd></div>
+      <div><dt>V / E / D</dt><dd>${x.v} / ${x.e} / ${x.d}</dd></div>
+      <div><dt>Aproveitamento</dt><dd>${aproveitamento(x.pontos, x.jogos)}%</dd></div>
+    </dl>${link}`;
 }
 
 async function telaClassificacao(ctx) {

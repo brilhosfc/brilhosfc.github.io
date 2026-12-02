@@ -12,7 +12,7 @@ export async function carregarTemporadas(sb) {
 export async function carregarTemporada(sb, ano) {
   if (cache.has(ano)) return cache.get(ano);
   const [rod, part, pts, jog, unif, susp] = await Promise.all([
-    sb.from('rodadas').select('id, numero, tipo, data, estado, uniforme_a, uniforme_b, placar_a, placar_b, gols_contra_a, gols_contra_b, foto')
+    sb.from('rodadas').select('id, numero, tipo, data, estado, uniforme_a, uniforme_b, placar_a, placar_b, gols_contra_a, gols_contra_b, foto, times, uniforme_c, placar_c, gols_contra_c, campeao')
       .eq('temporada', ano).order('data'),
     sb.from('participacoes').select('rodada_id, jogador_id, lado, funcao, capitao, gols, amarelos, vermelhos, convidado_de, rodadas!inner(temporada)')
       .eq('rodadas.temporada', ano).limit(5000),
@@ -43,8 +43,11 @@ function montar(rodadas, participacoes, pontos, jogadores, uniformes, suspensoes
   const unif = new Map(uniformes.map((u) => [u.codigo, u]));
   const rod = new Map(rodadas.map((r) => [r.id, { ...r, part: [] }]));
   for (const p of participacoes) rod.get(p.rodada_id)?.part.push(p);
-  const confirmadas = [...rod.values()].filter((r) => r.estado === 'confirmada').sort((a, b) => a.data.localeCompare(b.data));
-  return { jog, unif, rod, confirmadas, pontos, suspensoes };
+  // O torneio de fim de ano fica fora da classificação e das estatísticas da temporada
+  const feitas = [...rod.values()].filter((r) => r.estado === 'confirmada').sort((a, b) => a.data.localeCompare(b.data));
+  const confirmadas = feitas.filter((r) => r.tipo !== 'torneio');
+  const torneios = feitas.filter((r) => r.tipo === 'torneio');
+  return { jog, unif, rod, confirmadas, torneios, pontos, suspensoes };
 }
 
 // Nome para exibir: convidado aparece como "Joabe (Lemos)"
