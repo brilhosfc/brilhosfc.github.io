@@ -82,7 +82,8 @@ export async function telaLista(ctx, param, mensagem = '') {
 
   const item = (x, n) => `<li>${n ? `<span class="pos">${n}</span>` : ''}<span>${esc(x.nome)}</span>
       ${meusConv.has(x.id) || (eu && eu.id === x.id) ? `<button class="botao botao-secundario botao-pequeno" data-sair="${x.id}">Tirar</button>` : ''}</li>`;
-  const multaAgora = agora > new Date(r.desistencia_ate);
+  const torneio = r.tipo === 'torneio';   // torneio: sem multa e sem cobrança
+  const multaAgora = !torneio && agora > new Date(r.desistencia_ate);
   const v = vagasDe(r);
   const emJogo = r.estado === 'em_andamento';
 
@@ -99,7 +100,7 @@ export async function telaLista(ctx, param, mensagem = '') {
     ${rodadas.length > 1 ? `<form class="filtros"><label>Pelada<select data-rodada>${rodadas.map((x) => `<option value="${x.id}" ${x.id === r.id ? 'selected' : ''}>${esc(titulo(x))}</option>`).join('')}</select></label></form>` : ''}
     <div class="faixa">${esc(titulo(r))}</div>
     <p class="ajuda">${emJogo ? 'Pelada em andamento: a súmula já começou a ser lançada.' : aberta ? `Lista aberta até ${esc(quando(r.lista_fecha))}.` : agora < new Date(r.lista_abre) ? `A lista abre ${esc(quando(r.lista_abre))}.` : 'Lista fechada.'}
-      ${r.tipo === 'torneio' ? 'Torneio: convidados entram a qualquer hora e sem limite de vagas.' : `Convidados a partir de ${esc(quando(r.convidados_abre))}.`} Tirar o nome sem multa até ${esc(quando(r.desistencia_ate))}.</p>
+      ${torneio ? 'Torneio: convidados entram a qualquer hora e sem limite de vagas. Ninguém paga nem leva multa.' : `Convidados a partir de ${esc(quando(r.convidados_abre))}. Tirar o nome sem multa até ${esc(quando(r.desistencia_ate))}.`}</p>
     ${acoes}
     <div class="duas-colunas">
       <section><h2>Lista (${l.vagas.length}${v.livre ? '' : ` de ${v.linha}`})</h2><ol class="lista-nomes">${l.vagas.map((x, i) => item(x, i + 1)).join('') || '<li class="ajuda">Ninguém ainda.</li>'}</ol></section>
@@ -114,8 +115,8 @@ export async function telaLista(ctx, param, mensagem = '') {
       <form class="formulario-largo" data-convidado novalidate>
         <div class="campo"><label for="conv-nome">Nome do convidado</label><input id="conv-nome" name="nome" maxlength="40" autocomplete="off"></div>
         <label class="opcao"><input type="checkbox" name="goleiro"> É goleiro</label>
-        <p class="ajuda">Ele aparece como "Nome (você)". Convidado de linha custa ${dinheiro(15)} por jogo, cobrado de quem convidou.
-          A partir de ${esc(quando(r.desistencia_ate))} a cobrança é feita mesmo que ele não vá. Goleiro não paga.</p>
+        <p class="ajuda">Ele aparece como "Nome (você)". ${torneio ? 'No torneio convidado não paga nada.' : `Convidado de linha custa ${dinheiro(15)} por jogo, cobrado de quem convidou.
+          A partir de ${esc(quando(r.desistencia_ate))} a cobrança é feita mesmo que ele não vá. Goleiro não paga.`}</p>
         <button class="botao botao-secundario" type="submit">Colocar convidado</button>
       </form>` : ''}
     ${diretoria ? '<section class="barra-diretoria painel-dir" data-painel-dir aria-label="Diretoria: presença e multas"></section>' : ''}`;
@@ -154,6 +155,7 @@ async function adminLista(ctx) {
 
 // Painel da diretoria dentro da Lista: colocar mensalista, presença, multas e cancelar
 async function painelPresenca(ctx, r, alvo, recarregar) {
+  const torneio = r.tipo === 'torneio';   // torneio: sem multa e sem cobrança
   const [ins, jog, multas] = await Promise.all([
     ctx.sb.from('inscricoes').select('id, jogador_id, papel, convidado_de, posicao, ordem, presenca, criado_em').eq('rodada_id', r.id).eq('situacao', 'ativa'),
     ctx.sb.from('v_jogadores_publico').select('id, nome_exibicao, apelido, categoria_atual').order('nome_exibicao').limit(5000),
@@ -192,15 +194,15 @@ async function painelPresenca(ctx, r, alvo, recarregar) {
       <div class="campo"><label for="dc-nome">Nome do convidado</label><input id="dc-nome" name="nome" maxlength="40" autocomplete="off"></div>
       <div class="campo"><label for="dc-de">Convidado de</label><select id="dc-de" name="de">${anfitrioes.map((j) => `<option value="${j.id}" ${j.id === meuId ? 'selected' : ''}>${esc(j.nome_exibicao)}</option>`).join('')}</select></div>
       <label class="opcao"><input type="checkbox" name="goleiro"> É goleiro</label>
-      <p class="ajuda">Aparece como "Nome (membro)" e a cobrança do convidado vai para esse membro. Vale mesmo com a lista fechada.</p>
+      <p class="ajuda">Aparece como "Nome (membro)"${torneio ? '' : ' e a cobrança do convidado vai para esse membro'}. Vale mesmo com a lista fechada.</p>
       <button class="botao botao-secundario botao-pequeno" type="submit">Colocar convidado</button>
     </form>
     <h3>Presença</h3>
     <p>${lista.filter((i) => i.papel === 'linha' && i.posicao === 'vaga').length} na lista, ${lista.filter((i) => i.posicao === 'reserva').length} na reserva, ${lista.filter((i) => i.papel === 'goleiro').length} goleiros.
-      Marque quem veio: mensalista ausente gera multa em análise. Convidado com vaga já é cobrado de quem convidou a partir de sexta 18:30, vá ou não.</p>
+      ${torneio ? 'Marque quem veio. Torneio: ninguém leva multa nem cobrança.' : 'Marque quem veio: mensalista ausente gera multa em análise. Convidado com vaga já é cobrado de quem convidou a partir de sexta 18:30, vá ou não.'}</p>
     <ul class="lista-presenca">${lista.map(linhaIns).join('') || '<li class="ajuda">Lista vazia.</li>'}</ul>
-    <h3>Multas desta pelada</h3>
-    ${multas.data.length ? `<ul class="lista-fin">${multas.data.map((m) => `<li><span><strong>${esc(nome.get(m.jogador_id)?.nome_exibicao)}</strong><br><small>${esc(m.descricao)}</small></span>
+    ${torneio ? '' : '<h3>Multas desta pelada</h3>'}
+    ${torneio ? '' : multas.data.length ? `<ul class="lista-fin">${multas.data.map((m) => `<li><span><strong>${esc(nome.get(m.jogador_id)?.nome_exibicao)}</strong><br><small>${esc(m.descricao)}</small></span>
         <span class="num">${dinheiro(m.valor)}</span>
         ${m.julgamento === 'em_analise' ? `<span class="status status-analise">⏳ Em análise</span>
           <button class="botao botao-pequeno" data-julgar="${m.id}:1">Confirmar multa</button>
