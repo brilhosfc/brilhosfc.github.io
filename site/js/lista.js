@@ -11,7 +11,7 @@ const hojeISO = () => new Date(Date.now() - new Date().getTimezoneOffset() * 600
 
 const CAMPOS = 'id, numero, tipo, data, estado, lista_abre, convidados_abre, desistencia_ate, lista_fecha, cobrar_em, vagas_linha, vagas_goleiro';
 // Vagas da pelada: as dela (torneio) ou as padrão
-export const vagasDe = (r) => ({ linha: r.vagas_linha || 20, goleiro: r.vagas_goleiro || 2, reserva: 5 });
+export const vagasDe = (r) => ({ linha: r.vagas_linha || 20, goleiro: r.vagas_goleiro || 2, reserva: 5, livre: r.tipo === 'torneio' });
 
 async function proximas(sb, limite = 6, comAndamento = false) {
   const { data, error } = await sb.from('rodadas').select(CAMPOS)
@@ -42,7 +42,7 @@ export async function cartaoProxima(sb) {
   const v = vagasDe(r);
   return `<section class="cartao-proxima" aria-label="Próxima pelada">
       <h2>${r.tipo === 'torneio' ? 'Torneio de fim de ano' : 'Próxima pelada'}: ${esc(formatarData(r.data, { weekday: 'long', day: '2-digit', month: '2-digit' }))}, 8h</h2>
-      <p>${l.vagas.length} de ${v.linha} na lista, ${l.goleiros.length} de ${v.goleiro} goleiros, reserva ${l.reserva.length} de ${v.reserva}</p>
+      <p>${v.livre ? `${l.vagas.length} na lista (sem limite), ${l.goleiros.length} de ${v.goleiro} goleiros` : `${l.vagas.length} de ${v.linha} na lista, ${l.goleiros.length} de ${v.goleiro} goleiros, reserva ${l.reserva.length} de ${v.reserva}`}</p>
       <p>${aberta ? '<a class="botao" href="#/lista">Colocar meu nome na lista</a>' : `<span class="ajuda">A lista abre ${esc(quando(r.lista_abre))}.</span> <a href="#/lista">Ver a lista</a>`}</p>
     </section>`;
 }
@@ -67,7 +67,7 @@ export async function telaLista(ctx, param, mensagem = '') {
   const l = await listaDe(ctx.sb, r.id);
   const agora = new Date();
   const aberta = agora >= new Date(r.lista_abre) && agora < new Date(r.lista_fecha);
-  const convAberto = agora >= new Date(r.convidados_abre) && agora < new Date(r.lista_fecha);
+  const convAberto = (r.tipo === 'torneio' ? aberta : agora >= new Date(r.convidados_abre)) && agora < new Date(r.lista_fecha);
   const avisos = await blocoAvisos(ctx);
 
   // o que é meu nesta lista (RLS: só o próprio e os convidados dele)
@@ -99,13 +99,13 @@ export async function telaLista(ctx, param, mensagem = '') {
     ${rodadas.length > 1 ? `<form class="filtros"><label>Pelada<select data-rodada>${rodadas.map((x) => `<option value="${x.id}" ${x.id === r.id ? 'selected' : ''}>${esc(titulo(x))}</option>`).join('')}</select></label></form>` : ''}
     <div class="faixa">${esc(titulo(r))}</div>
     <p class="ajuda">${emJogo ? 'Pelada em andamento: a súmula já começou a ser lançada.' : aberta ? `Lista aberta até ${esc(quando(r.lista_fecha))}.` : agora < new Date(r.lista_abre) ? `A lista abre ${esc(quando(r.lista_abre))}.` : 'Lista fechada.'}
-      Convidados a partir de ${esc(quando(r.convidados_abre))}. Tirar o nome sem multa até ${esc(quando(r.desistencia_ate))}.</p>
+      ${r.tipo === 'torneio' ? 'Torneio: convidados entram a qualquer hora e sem limite de vagas.' : `Convidados a partir de ${esc(quando(r.convidados_abre))}.`} Tirar o nome sem multa até ${esc(quando(r.desistencia_ate))}.</p>
     ${acoes}
     <div class="duas-colunas">
-      <section><h2>Lista (${l.vagas.length} de ${v.linha})</h2><ol class="lista-nomes">${l.vagas.map((x, i) => item(x, i + 1)).join('') || '<li class="ajuda">Ninguém ainda.</li>'}</ol></section>
+      <section><h2>Lista (${l.vagas.length}${v.livre ? '' : ` de ${v.linha}`})</h2><ol class="lista-nomes">${l.vagas.map((x, i) => item(x, i + 1)).join('') || '<li class="ajuda">Ninguém ainda.</li>'}</ol></section>
       <section>
         <h2>Goleiros (${l.goleiros.length} de ${v.goleiro})</h2><ul class="lista-nomes">${l.goleiros.map((x) => item(x)).join('') || '<li class="ajuda">Nenhum ainda.</li>'}</ul>
-        <h2>Reserva (${l.reserva.length} de ${v.reserva})</h2><ol class="lista-nomes" start="${v.linha + 1}">${l.reserva.map((x, i) => item(x, v.linha + 1 + i)).join('') || '<li class="ajuda">Vazia.</li>'}</ol>
+        ${v.livre ? '' : `<h2>Reserva (${l.reserva.length} de ${v.reserva})</h2><ol class="lista-nomes" start="${v.linha + 1}">${l.reserva.map((x, i) => item(x, v.linha + 1 + i)).join('') || '<li class="ajuda">Vazia.</li>'}</ol>`}
       </section>
     </div>
     ${diretoria ? `<p class="acoes-linha barra-diretoria"><a class="botao" href="#/lista/sumula/${r.id}">⚽ Lançar súmula</a></p>` : ''}
@@ -176,6 +176,7 @@ async function painelPresenca(ctx, r, alvo, recarregar) {
         <button class="botao botao-secundario botao-pequeno" data-tirar="${i.id}">Tirar</button>
       </span></li>`;
   const membros = jog.data.filter((j) => ['mensalista', 'goleiro'].includes(j.categoria_atual));
+  const anfitrioes = jog.data.filter((j) => ['mensalista', 'manutencao', 'goleiro'].includes(j.categoria_atual));
   const meuId = ctx.perfil?.jogador_id;
   const euNaLista = meuId && lista.some((i) => i.jogador_id === meuId);
   const fora = membros.filter((j) => !lista.some((i) => i.jogador_id === j.id));
@@ -186,6 +187,14 @@ async function painelPresenca(ctx, r, alvo, recarregar) {
       <button class="botao botao-pequeno" type="submit">Colocar na lista</button>
     </form>
     <p class="ajuda">A diretoria coloca nomes mesmo com a lista fechada.${meuId && !euNaLista ? ' Seu nome já vem marcado.' : ''}</p>` : '<p class="ajuda">Todos os mensalistas e goleiros já estão na lista.</p>'}
+    <h3>Colocar convidado de um membro</h3>
+    <form class="formulario-largo" data-dir-conv novalidate>
+      <div class="campo"><label for="dc-nome">Nome do convidado</label><input id="dc-nome" name="nome" maxlength="40" autocomplete="off"></div>
+      <div class="campo"><label for="dc-de">Convidado de</label><select id="dc-de" name="de">${anfitrioes.map((j) => `<option value="${j.id}" ${j.id === meuId ? 'selected' : ''}>${esc(j.nome_exibicao)}</option>`).join('')}</select></div>
+      <label class="opcao"><input type="checkbox" name="goleiro"> É goleiro</label>
+      <p class="ajuda">Aparece como "Nome (membro)" e a cobrança do convidado vai para esse membro. Vale mesmo com a lista fechada.</p>
+      <button class="botao botao-secundario botao-pequeno" type="submit">Colocar convidado</button>
+    </form>
     <h3>Presença</h3>
     <p>${lista.filter((i) => i.papel === 'linha' && i.posicao === 'vaga').length} na lista, ${lista.filter((i) => i.posicao === 'reserva').length} na reserva, ${lista.filter((i) => i.papel === 'goleiro').length} goleiros.
       Marque quem veio: mensalista ausente gera multa em análise. Convidado com vaga já é cobrado de quem convidou a partir de sexta 18:30, vá ou não.</p>
@@ -224,6 +233,13 @@ async function painelPresenca(ctx, r, alvo, recarregar) {
     const opt = ev.target.jog.selectedOptions[0];
     const res = await ctx.sb.rpc('diretoria_inscrever', { p_rodada: r.id, p_jogador: Number(opt.value), p_goleiro: opt.dataset.gk === 'true' });
     recarregar(res.error ? aviso('erro', msgErro(res.error)) : aviso('ok', `${opt.textContent} está na lista.`));
+  });
+  $('[data-dir-conv]').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const f = ev.target;
+    if (!f.nome.value.trim()) { recarregar(aviso('erro', 'Escreva o nome do convidado.')); return; }
+    const res = await ctx.sb.rpc('diretoria_colocar_convidado', { p_rodada: r.id, p_nome: f.nome.value, p_anfitriao: Number(f.de.value), p_goleiro: f.goleiro.checked });
+    recarregar(res.error ? aviso('erro', msgErro(res.error)) : aviso('ok', `Convidado de ${f.de.selectedOptions[0].textContent} na lista.`));
   });
   $$('[data-julgar]').forEach((b) => b.addEventListener('click', async () => {
     const [id, conf] = b.dataset.julgar.split(':');
