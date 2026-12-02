@@ -5,6 +5,7 @@ import { telaPagar, minhaSituacao, ROTAS_ADMIN_FIN } from './financeiro.js';
 import { telaLista, ROTAS_ADMIN_LISTA } from './lista.js';
 
 import { carregarMinhaFoto } from './fotos.js';
+import { telaMembros } from './membros.js';
 
 import { ROTAS_ADMIN_SUMULA } from './sumula.js';
 
@@ -15,6 +16,7 @@ const ADMIN_LISTA = { gerenciar: ROTAS_ADMIN_LISTA.lista, calendario: ROTAS_ADMI
 const GRUPOS = [
   { secao: '/lista', abas: [['/lista', 'Lista'], ['/lista/sumula', 'Súmula', 'dir'], ['/lista/calendario', 'Calendário', 'dir']] },
   { secao: '/classificacao', abas: [['/classificacao', 'Pontos'], ['/artilharia', 'Artilharia'], ['/goleiros', 'Goleiros'], ['/cartoes', 'Cartões'], ['/estatisticas', 'Estatísticas'], ['/premiacao', 'Premiação']] },
+  { secao: '/admin', abas: [['/admin', 'Contas', 'dir'], ['/admin/membros', 'Membros', 'dir']] },
   { secao: '/financeiro', abas: [['/financeiro', 'Pagar'], ['/caixa', 'Caixa', 'logado'], ['/financeiro/comprovantes', 'Comprovantes', 'dir'], ['/financeiro/cobrancas', 'Cobranças', 'dir'], ['/financeiro/lancamentos', 'Despesas e entradas', 'dir'], ['/financeiro/config', 'Pix e valores', 'dir']] },
 ];
 // Endereços antigos continuam funcionando
@@ -470,6 +472,7 @@ function mostrar() {
     if (!sub) { telaPublica(telaPagar); return; }
     if (ROTAS_ADMIN_FIN[sub]) { if (exigeDiretoria()) telaPublica(ROTAS_ADMIN_FIN[sub], undefined, { param2 }); return; }
   }
+  if (estado.sb && rota === '/admin/membros') { if (exigeDiretoria()) telaPublica(telaMembros); return; }
   if (estado.sb && base === '/lista') {
     const [sub, param2] = (param || '').split('/');
     if (ADMIN_LISTA[sub]) { if (exigeDiretoria()) telaPublica(ADMIN_LISTA[sub], undefined, { param2 }); return; }

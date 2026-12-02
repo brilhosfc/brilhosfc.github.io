@@ -22,7 +22,7 @@ function fotoVencedor(ctx, d, r) {
 }
 
 let temporadas = null;
-const filtro = { ano: null, mes: '' };
+const filtro = { ano: null, mes: '', ate: '', jogador: '' };
 
 function esc(v) {
   return String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -40,12 +40,17 @@ async function preparar(ctx) {
     }
     filtro.ano = temporadas[0]?.ano;
   }
-  return carregarTemporada(ctx.sb, filtro.ano);
+  const d = await carregarTemporada(ctx.sb, filtro.ano);
+  dataLimite = filtro.ate ? (d.rod.get(Number(filtro.ate))?.data || '') : '';
+  return d;
 }
 
-function barraFiltros(d, { mes = true } = {}) {
+function barraFiltros(d, { mes = true, ate = true, jogador = false } = {}) {
   const meses = [...new Set(d.confirmadas.map((r) => Number(r.data.slice(5, 7))))];
   const t = temporadas.find((x) => x.ano === filtro.ano);
+  const nomeRod = (r) => `${r.tipo === 'avulsa' ? 'Avulsa' : `R${r.numero}`} · ${formatarData(r.data)}`;
+  const quem = jogador ? [...new Set(d.confirmadas.flatMap((r) => r.part.map((p) => p.jogador_id)))]
+    .map((id) => ({ id, nome: d.jog.get(id)?.nome_exibicao || '?' })).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')) : [];
   return `
     <form class="filtros" data-filtros>
       <label>Temporada
@@ -54,6 +59,12 @@ function barraFiltros(d, { mes = true } = {}) {
       ${mes ? `<label>Mês
         <select name="mes"><option value="">Todos</option>${meses.map((m) => `<option value="${m}" ${String(m) === filtro.mes ? 'selected' : ''}>${MESES[m - 1]}</option>`).join('')}</select>
       </label>` : ''}
+      ${ate ? `<label>Até a rodada
+        <select name="ate"><option value="">Todas</option>${d.confirmadas.slice().reverse().map((r) => `<option value="${r.id}" ${String(r.id) === filtro.ate ? 'selected' : ''}>${esc(nomeRod(r))}</option>`).join('')}</select>
+      </label>` : ''}
+      ${jogador ? `<label>Jogador
+        <select name="jogador"><option value="">Todos</option>${quem.map((j) => `<option value="${j.id}" ${String(j.id) === filtro.jogador ? 'selected' : ''}>${esc(j.nome)}</option>`).join('')}</select>
+      </label>` : ''}
     </form>
     ${t?.eh_teste ? '<p class="ajuda">Temporada de teste: dados importados das planilhas para conferência.</p>' : ''}`;
 }
@@ -61,14 +72,18 @@ function barraFiltros(d, { mes = true } = {}) {
 function ligarFiltros(ctx) {
   const f = ctx.el.querySelector('[data-filtros]');
   if (!f) return;
-  f.addEventListener('change', () => {
+  f.addEventListener('change', (ev) => {
+    const trocouAno = ev.target.name === 'ano';
     filtro.ano = Number(f.ano.value);
-    filtro.mes = f.mes ? f.mes.value : '';
+    filtro.mes = f.mes && !trocouAno ? f.mes.value : '';
+    filtro.ate = f.ate && !trocouAno ? f.ate.value : '';
+    filtro.jogador = f.jogador && !trocouAno ? f.jogador.value : '';
     ctx.redesenhar();
   });
 }
 
-const porMes = () => (r) => !filtro.mes || Number(r.data.slice(5, 7)) === Number(filtro.mes);
+let dataLimite = '';   // data da rodada escolhida em "Até a rodada" (preenchida em preparar)
+const porMes = () => (r) => (!filtro.mes || Number(r.data.slice(5, 7)) === Number(filtro.mes)) && (!dataLimite || r.data <= dataLimite);
 
 function tabela(legenda, cab, linhas, vazio = 'Nada para mostrar neste período.') {
   if (!linhas.length) return `<p class="ajuda">${vazio}</p>`;
@@ -127,13 +142,15 @@ async function telaInicio(ctx) {
 
 async function telaRodadas(ctx) {
   const d = await preparar(ctx);
-  const lista = d.confirmadas.filter(porMes()).slice().reverse();
+  const jogou = (r) => !filtro.jogador || r.part.some((p) => String(p.jogador_id) === filtro.jogador);
+  const lista = d.confirmadas.filter(porMes()).filter(jogou).slice().reverse();
   const torneios = d.torneios.slice().reverse().map((r) => {
     const camp = r.campeao && d.unif.get({ A: r.uniforme_a, B: r.uniforme_b, C: r.uniforme_c }[r.campeao]);
     return `<li><a href="#/rodada/${r.id}"><span class="rod-num">🏆</span><span class="rod-data">${formatarData(r.data)}</span>
       <span class="rod-placar"><strong>Torneio de fim de ano</strong>${camp ? ` · campeão: ${esc(camp.nome)}` : ''}</span></a></li>`;
   }).join('');
-  ctx.el.innerHTML = `<h1>Rodadas</h1>${barraFiltros(d)}
+  ctx.el.innerHTML = `<h1>Rodadas</h1>${barraFiltros(d, { jogador: true })}
+    ${filtro.jogador ? `<p class="ajuda">${lista.length} rodada(s) com ${esc(d.jog.get(Number(filtro.jogador))?.nome_exibicao || '')}.</p>` : ''}
     ${torneios ? `<ul class="lista-rodadas">${torneios}</ul>` : ''}
     <ul class="lista-rodadas">${lista.map((r) => {
       const ua = d.unif.get(r.uniforme_a); const ub = d.unif.get(r.uniforme_b);
@@ -266,8 +283,8 @@ async function telaGoleiros(ctx) {
   const s = estatisticas(d, porMes());
   const lista = classificar([...s.values()].filter((x) => x.categoria === 'goleiro' && x.gk.jogos > 0), (x) => [x.pontos, -x.gk.sofridos]);
   ctx.el.innerHTML = `<h1>Goleiros</h1>${barraFiltros(d)}<p class="ajuda">Goleiros da pelada. Gols sofridos contam só os jogos no gol.</p>
-    ${tabela('Goleiros', [['Pos.', 1], ['Goleiro'], ['Pts', 1], ['J', 1], ['Gols sofridos', 1], ['Média', 1], ['Sem sofrer gol', 1]],
-      lista.map((x) => `<tr>${td(`${x.pos}º`, 1)}${td(linkJogador(x.id, x.nome))}${td(`<strong>${x.pontos}</strong>`, 1)}${td(x.gk.jogos, 1)}${td(x.gk.sofridos, 1)}${td((x.gk.sofridos / x.gk.jogos).toFixed(1).replace('.', ','), 1)}${td(x.gk.semSofrer, 1)}</tr>`))}`;
+    ${tabela('Goleiros', [['Pos.', 1], ['Goleiro'], ['Pts', 1], ['J', 1], ['V', 1], ['E', 1], ['D', 1], ['Gols sofridos', 1], ['Média', 1]],
+      lista.map((x) => `<tr>${td(`${x.pos}º`, 1)}${td(linkJogador(x.id, x.nome))}${td(`<strong>${x.pontos}</strong>`, 1)}${td(x.gk.jogos, 1)}${td(x.v, 1)}${td(x.e, 1)}${td(x.d, 1)}${td(x.gk.sofridos, 1)}${td((x.gk.sofridos / x.gk.jogos).toFixed(1).replace('.', ','), 1)}</tr>`))}`;
   ligarFiltros(ctx);
 }
 
@@ -326,7 +343,7 @@ async function telaFicha(ctx, id) {
       <div><dt>Aproveitamento</dt><dd>${aproveitamento(x.pontos, x.jogos)}%</dd></div>
       <div><dt>Presença</dt><dd>${Math.round((x.jogos / d.confirmadas.length) * 100)}%</dd></div>
       ${x.capitao.jogos ? `<div><dt>Capitão</dt><dd>${x.capitao.v} vitórias em ${x.capitao.jogos}</dd></div>` : ''}
-      ${x.gk.jogos ? `<div><dt>Gols sofridos</dt><dd>${x.gk.sofridos} em ${x.gk.jogos} (${x.gk.semSofrer} sem sofrer)</dd></div>` : ''}
+      ${x.gk.jogos ? `<div><dt>Gols sofridos</dt><dd>${x.gk.sofridos} em ${x.gk.jogos}</dd></div>` : ''}
       ${x.amarelos + x.vermelhos ? `<div><dt>Cartões</dt><dd>${x.amarelos} amarelo · ${x.vermelhos} vermelho</dd></div>` : ''}
     </dl>
     ${seq.length ? `<h2>Últimos jogos</h2><p class="sequencia">${seq.map((l) => resultadoTag(l.resultado)).join('')}</p>` : ''}
@@ -450,7 +467,7 @@ async function telaEstatisticas(ctx) {
 
     <h2>Desempenho por uniforme</h2>
     ${tabela('Desempenho por uniforme', [['Uniforme'], ['J', 1], ['V', 1], ['E', 1], ['D', 1], ['Gols pró', 1], ['Gols contra', 1]],
-      [...uni.values()].sort((a, b) => b.jogos - a.jogos).map((u) => `<tr>${td(esc(d.unif.get(u.cod)?.nome || u.cod))}${td(u.jogos, 1)}${td(u.v, 1)}${td(u.e, 1)}${td(u.d, 1)}${td(u.gp, 1)}${td(u.gc, 1)}</tr>`))}
+      [...uni.values()].filter((u) => !['amarelo', 'preto'].includes(u.cod)).sort((a, b) => b.jogos - a.jogos).map((u) => `<tr>${td(esc(d.unif.get(u.cod)?.nome || u.cod))}${td(u.jogos, 1)}${td(u.v, 1)}${td(u.e, 1)}${td(u.d, 1)}${td(u.gp, 1)}${td(u.gc, 1)}</tr>`))}
 
     <h2>Artilheiro de cada rodada</h2>
     ${tabela('Artilheiro de cada rodada', [['Rodada'], ['Artilheiro'], ['Gols', 1]],
@@ -481,13 +498,12 @@ async function telaPremiacao(ctx) {
   };
   const goleada = d.confirmadas.reduce((m, r) => (Math.abs(r.placar_a - r.placar_b) > (m ? Math.abs(m.placar_a - m.placar_b) : -1) ? r : m), null);
 
-  ctx.el.innerHTML = `<h1>Premiação</h1>${barraFiltros(d, { mes: false })}
+  ctx.el.innerHTML = `<h1>Premiação</h1>${barraFiltros(d, { mes: false, ate: false })}
     ${t?.total_rodadas && total < t.total_rodadas ? `<p class="aviso aviso-info">Parcial: ${total} de ${t.total_rodadas} rodadas confirmadas.</p>` : ''}
     <ol class="premios">
       ${premio('Campeão de pontos', vencedores(mens, (x) => [x.pontosMens, x.vMens]), (x) => `${x.pontosMens} pontos em ${x.jogosMens} jogos`)}
       ${premio('Artilheiro', vencedores(mens.filter((x) => x.golsMens > 0), (x) => [x.golsMens]), (x) => `${x.golsMens} gols`)}
       ${premio('Melhor goleiro', vencedores(gks, (x) => [x.pontos, -x.gk.sofridos / x.gk.jogos]), (x) => `${x.pontos} pontos · ${(x.gk.sofridos / x.gk.jogos).toFixed(1).replace('.', ',')} gols sofridos por jogo`)}
-      ${premio('Muralha', vencedores(gks.filter((x) => x.gk.semSofrer > 0), (x) => [x.gk.semSofrer]), (x) => `${x.gk.semSofrer} jogo(s) sem sofrer gol`)}
       ${premio('Mais assíduo', vencedores(mens, (x) => [x.jogosMens]), (x) => `${x.jogosMens} de ${total} rodadas`)}
       ${premio('Melhor aproveitamento', vencedores(regulares, (x) => [aproveitamento(x.pontosMens, x.jogosMens)]), (x) => `${aproveitamento(x.pontosMens, x.jogosMens)}%`, 'Entre quem jogou pelo menos metade das rodadas.')}
       ${premio('Capitão vencedor', vencedores(todos.filter((x) => x.capitao.v > 0), (x) => [x.capitao.v, -x.capitao.jogos]), (x) => `${x.capitao.v} vitórias em ${x.capitao.jogos} jogos como capitão`)}
