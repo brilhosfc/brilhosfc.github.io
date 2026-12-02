@@ -49,6 +49,7 @@ function esc(valor) {
 function mensagemErro(erro) {
   const m = (erro?.message || String(erro || '')).toLowerCase();
   if (m.includes('rate limit') || m.includes('security purposes')) return 'Muitas tentativas seguidas. Espere alguns minutos e tente de novo.';
+  if (m.includes('link') && (m.includes('expired') || m.includes('invalid'))) return 'O link venceu ou já foi usado. Peça um novo link (só o último enviado vale).';
   if (m.includes('expired') || m.includes('invalid') && m.includes('token')) return 'Código errado ou vencido. Peça um novo código.';
   if (m.includes('failed to fetch') || m.includes('network')) return 'Sem conexão com o servidor. Confira a internet e tente de novo.';
   if (m.includes('not allowed') || m.includes('signups not allowed')) return 'Cadastro por e-mail desligado no Supabase.';
@@ -77,7 +78,9 @@ function irPara(rota) {
 function criarCliente() {
   if (!SUPABASE_ANON_KEY || !window.supabase?.createClient) return null;
   return window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-    auth: { flowType: 'pkce', persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
+    // 'implicit': o link do e-mail funciona aberto em qualquer navegador/app de e-mail
+    // (no 'pkce' só funcionava no mesmo navegador em que o login foi pedido).
+    auth: { flowType: 'implicit', persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
   });
 }
 
@@ -93,7 +96,19 @@ async function carregarPerfil() {
   estado.perfil = data || null;
 }
 
+// Retorno do link/Google no modo implicit: tokens ou erro vêm no hash (#access_token=… / #error=…).
+const RETORNO_LOGIN = (() => {
+  const h = location.hash.replace(/^#/, '');
+  if (h.startsWith('/') || !/(^|&)(access_token|error)=/.test(h)) return null;
+  const p = new URLSearchParams(h);
+  return { erro: p.get('error_description') || (p.get('error') ? p.get('error') : '') };
+})();
+
 function limparUrlDoLogin() {
+  if (RETORNO_LOGIN) {
+    if (RETORNO_LOGIN.erro) sessionStorage.setItem('erro-login', RETORNO_LOGIN.erro.replace(/\+/g, ' '));
+    history.replaceState(null, '', location.pathname + location.search + (RETORNO_LOGIN.erro ? '#/entrar' : '#/conta'));
+  }
   const u = new URL(location.href);
   if (u.searchParams.has('code') || u.searchParams.has('error')) {
     const erro = u.searchParams.get('error_description');
@@ -151,12 +166,12 @@ function telaEntrar(etapa = 'email', email = '', mensagem = '') {
   if (estado.sessao) { irPara('/conta'); return; }
 
   const erroLogin = sessionStorage.getItem('erro-login');
-  if (erroLogin) { sessionStorage.removeItem('erro-login'); mensagem = aviso('erro', `O login não terminou: ${erroLogin}`); }
+  if (erroLogin) { sessionStorage.removeItem('erro-login'); mensagem = aviso('erro', `O login não terminou: ${mensagemErro({ message: erroLogin })}`); }
 
   if (etapa === 'codigo') {
     render(`
       <h1>Confira seu e-mail</h1>
-      <p>Enviamos um e-mail para <strong>${esc(email)}</strong>. Toque no link do e-mail <strong>neste mesmo aparelho</strong>, ou digite abaixo o código, se o e-mail trouxer um. Confira também a caixa de spam.</p>
+      <p>Enviamos um e-mail para <strong>${esc(email)}</strong>. Toque no link do e-mail (pode abrir em qualquer navegador) ou digite abaixo o código, se o e-mail trouxer um. Confira também a caixa de spam e use sempre o <strong>último</strong> e-mail que chegou.</p>
       ${mensagem}
       <form id="form-codigo" class="formulario" novalidate>
         <div class="campo">
