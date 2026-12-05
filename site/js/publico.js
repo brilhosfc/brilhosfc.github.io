@@ -5,6 +5,7 @@ import {
   resultadoDoLado, aproveitamento, formatarData, dinheiro, MESES, limparCache,
 } from './dados.js';
 import { cartaoProxima } from './lista.js';
+import { selo } from './times.js';
 import { urlFoto, formFotoRodada } from './fotos.js';
 import { graficoBarras, graficoLinha, barrasHorizontais, ativarGraficos } from './graficos.js';
 
@@ -359,7 +360,7 @@ async function telaFicha(ctx, id) {
   ctx.el.innerHTML = `
     <p><a href="#/jogadores">← Jogadores</a></p>
     <div class="ficha-topo">${j.foto ? `<img class="foto-ficha" src="${esc(urlFoto(ctx.sb, j.foto))}" alt="Foto de ${esc(j.nome_exibicao)}" width="96" height="96">` : ''}${j.numero_camisa != null ? `<span class="numero grande">${j.numero_camisa}</span>` : ''}
-      <div><h1>${esc(j.nome_exibicao)}</h1><p class="ajuda">${cat}${j.apelido && j.apelido.toUpperCase() !== j.nome_exibicao ? ` · ${esc(j.apelido)}` : ''} · temporada ${filtro.ano}</p></div></div>
+      <div><h1>${esc(j.nome_exibicao)}</h1><p class="ajuda">${cat}${j.apelido && j.apelido.toUpperCase() !== j.nome_exibicao ? ` · ${esc(j.apelido)}` : ''} · temporada ${filtro.ano}</p>${j.time_coracao ? `<p>${selo(j.time_coracao)}</p>` : ''}</div></div>
     <dl class="numeros">
       <div><dt>Pontos</dt><dd>${x.pontos}</dd></div>
       <div><dt>Jogos</dt><dd>${x.jogos}</dd></div>

@@ -6,6 +6,7 @@ import { telaLista, ROTAS_ADMIN_LISTA } from './lista.js';
 
 import { carregarMinhaFoto } from './fotos.js';
 import { telaMembros } from './membros.js';
+import { secaoTimeCoracao } from './times.js';
 
 import { ROTAS_ADMIN_SUMULA } from './sumula.js';
 
@@ -89,7 +90,7 @@ async function carregarPerfil() {
   if (!estado.sb || !estado.sessao) return;
   const { data, error } = await estado.sb
     .from('perfis')
-    .select('user_id, email, nome, papel, jogador_id, aprovado_em, jogadores(nome_exibicao)')
+    .select('user_id, email, nome, papel, jogador_id, aprovado_em, jogadores(nome_exibicao, time_coracao)')
     .eq('user_id', estado.sessao.user.id)
     .maybeSingle();
   if (error) console.error(error);
@@ -270,12 +271,14 @@ function telaConta() {
     <p class="ajuda">${esc(p.email)}</p>
     ${situacao}
     <section data-ficha></section>
+    <section data-time-coracao></section>
     <div data-situacao></div>
     <button class="botao botao-secundario" id="sair">Sair</button>
   `);
   document.getElementById('sair').addEventListener('click', sair);
   if (p.papel !== 'pendente' && p.jogador_id) {
     const alvoFicha = conteudo.querySelector('[data-ficha]');
+    secaoTimeCoracao(contexto(), conteudo.querySelector('[data-time-coracao]'), p.jogadores?.time_coracao || '');
     resumoFicha(contexto(), p.jogador_id).then((h) => { alvoFicha.innerHTML = h; }).catch(() => { alvoFicha.innerHTML = ''; });
     const alvo = conteudo.querySelector('[data-situacao]');
     alvo.innerHTML = '<p class="ajuda">Carregando sua situação…</p>';
@@ -356,6 +359,7 @@ async function telaAdmin(mensagem = '') {
         <div class="acoes">
           ${p.papel !== 'pendente' ? `<button class="botao botao-secundario botao-pequeno" data-acao="vincular" data-user="${p.user_id}">Salvar vínculo</button>` : ''}
           ${acoesPapel}
+          ${eu ? '' : `<button class="botao botao-perigo botao-pequeno" data-acao="excluir" data-user="${p.user_id}" data-email="${esc(p.email)}">Excluir conta</button>`}
         </div>
       </li>`;
   };
@@ -417,7 +421,16 @@ async function acaoAdmin(botao) {
   let resposta;
   if (botao.dataset.acao === 'papel' && 'eu' in botao.dataset
       && !confirm('Tirar você mesmo da diretoria? Você perde o acesso ao Admin.')) return;
-  if (novo && botao.dataset.acao !== 'papel') {
+  if (botao.dataset.acao === 'excluir') {
+    if (!confirm(`Excluir a conta ${botao.dataset.email}?
+
+Apaga o login e o e-mail. O histórico do jogador (súmulas, estatísticas e pagamentos) continua. Se a pessoa entrar de novo, cai como acesso novo aguardando aprovação.`)) return;
+    botao.disabled = true;
+    const r = await estado.sb.rpc('excluir_conta', { p_user: user });
+    telaAdmin(r.error ? aviso('erro', mensagemErro(r.error)) : aviso('ok', `Conta ${botao.dataset.email} excluída.`));
+    return;
+  }
+  if (novo && botao.dataset.acao !== 'papel' && botao.dataset.acao !== 'excluir') {
     const nome = document.getElementById(`nome-${user}`).value.trim();
     if (!nome) { telaAdmin(aviso('erro', 'Escreva o nome do jogador novo.')); return; }
     botao.disabled = true;

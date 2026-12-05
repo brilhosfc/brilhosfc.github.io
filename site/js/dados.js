@@ -18,7 +18,7 @@ export async function carregarTemporada(sb, ano) {
       .eq('rodadas.temporada', ano).limit(5000),
     sb.from('v_pontos_rodada').select('rodada_id, jogador_id, goleiro, so_presenca, resultado, pontos, categoria')
       .eq('temporada', ano).limit(5000),
-    sb.from('v_jogadores_publico').select('id, nome_exibicao, numero_camisa, apelido, categoria_atual, foto').limit(5000),
+    sb.from('v_jogadores_publico').select('id, nome_exibicao, numero_camisa, apelido, categoria_atual, foto, time_coracao').limit(5000),
     sb.from('uniformes').select('*'),
     sb.from('suspensoes').select('jogador_id, rodada_origem_id, jogos, situacao, observacao'),
   ]);
