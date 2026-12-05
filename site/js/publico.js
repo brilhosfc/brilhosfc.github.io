@@ -111,10 +111,34 @@ function placar(d, r, { titulo = true } = {}) {
   </section>`;
 }
 
+// Destaque do torneio no Início: placar dos times, campeão e foto
+function destaqueTorneio(ctx, d, r) {
+  const lados = r.times === 3 ? ['A', 'B', 'C'] : ['A', 'B'];
+  const uni = { A: r.uniforme_a, B: r.uniforme_b, C: r.uniforme_c };
+  const gols = { A: r.placar_a, B: r.placar_b, C: r.placar_c };
+  const camp = r.campeao && d.unif.get(uni[r.campeao]);
+  const time = (L) => {
+    const u = d.unif.get(uni[L]) || { nome: `Time ${L}`, cor_real: '#555555', cor_texto: '#FFFFFF' };
+    return `<div class="time" style="--cor:${u.cor_real};--texto:${u.cor_texto}">
+      <span class="time-nome">${r.campeao === L ? '🏆 ' : ''}${esc(u.nome)}</span><span class="gols">${gols[L] ?? 0}</span></div>`;
+  };
+  const url = urlFoto(ctx.sb, r.foto);
+  return `<h2 class="sr">Torneio de fim de ano</h2>
+    <section class="placar" aria-label="Torneio de fim de ano: ${lados.map((L) => `${esc(d.unif.get(uni[L])?.nome || L)} ${gols[L] ?? 0}`).join(', ')}">
+      <div class="faixa">Torneio de fim de ano · ${formatarData(r.data, { weekday: 'short', day: '2-digit', month: '2-digit' })}</div>
+      <div class="placar-times${lados.length === 3 ? ' tres' : ''}">${lados.map(time).join('<span class="x" aria-hidden="true">×</span>')}</div>
+    </section>
+    ${camp ? `<p><strong class="campeao-tag">🏆 Campeão: ${esc(camp.nome)}</strong></p>` : ''}
+    ${url ? `<figure class="foto-rodada"><img src="${esc(url)}" alt="Time campeão do torneio" loading="lazy"><figcaption>Campeão do torneio${camp ? ` · ${esc(camp.nome)}` : ''}</figcaption></figure>` : ''}
+    <p><a href="#/rodada/${r.id}">Ver a súmula do torneio</a></p>`;
+}
+
 // ---------- telas ----------
 async function telaInicio(ctx) {
   const d = await preparar(ctx);
   const ultima = d.confirmadas.at(-1);
+  const torneio = d.torneios.at(-1);
+  const mostraTorneio = torneio && (!ultima || torneio.data >= ultima.data);
   const s = estatisticas(d);
   const mens = [...s.values()].filter((x) => x.categoria === 'mensalista' && x.jogosMens > 0);
   const top = (chave, campo) => classificar(mens, chave).slice(0, 5)
@@ -131,6 +155,7 @@ async function telaInicio(ctx) {
   ctx.el.innerHTML = `
     <h1>Pelada Brilhos F.C.</h1>
     ${proxima}
+    ${mostraTorneio ? destaqueTorneio(ctx, d, torneio) : ''}
     ${ultima ? `<h2 class="sr">Última rodada</h2>${placar(d, ultima)}${fotoVencedor(ctx, d, ultima)}<p><a href="#/rodada/${ultima.id}">Ver a súmula da rodada ${ultima.numero}</a></p>` : '<p>Nenhuma rodada confirmada ainda.</p>'}
     <div class="duas-colunas">
       <section><h2>Classificação</h2><ol class="top">${top((x) => [x.pontosMens], 'pontosMens')}</ol><a href="#/classificacao">Classificação completa</a></section>

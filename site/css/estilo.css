@@ -417,3 +417,6 @@ h3 { font-size: 1.15rem; margin: 1.5rem 0 .5rem; }
 .painel-dir { margin-top: 1.5rem; }
 .painel-dir h2 { margin-top: 0; }
 .campeao-tag { font-weight: 700; }
+.placar-times.tres { grid-template-columns: 1fr auto 1fr auto 1fr; }
+.placar-times.tres .gols { font-size: 2.6rem; }
+.placar-times.tres .time-nome { font-size: .9rem; }
