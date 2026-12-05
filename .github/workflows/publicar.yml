@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
     paths: ['site/**', 'scripts/previa_link.py', '.github/workflows/publicar.yml']
-  # De hora em hora: atualiza a prévia do link (WhatsApp) quando sai súmula nova
+  # De hora em hora (minuto 23): atualiza a prévia do link (WhatsApp) quando sai súmula nova
   schedule:
     - cron: '23 * * * *'
   workflow_dispatch:
