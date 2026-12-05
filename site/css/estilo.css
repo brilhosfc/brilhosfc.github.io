@@ -424,3 +424,4 @@ h3 { font-size: 1.15rem; margin: 1.5rem 0 .5rem; }
 .time-coracao .escudo { flex: none; }
 .botao-perigo { background: #fff; color: #B00020; border: 2px solid #B00020; }
 .botao-perigo:hover { background: #B00020; color: #fff; }
+.time-coracao .escudo { object-fit: contain; }

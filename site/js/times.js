@@ -1,7 +1,7 @@
 import { limparCache } from './dados.js';
 
 // Time do coração: clubes das Séries A e B do Brasileirão (temporada 2026).
-// O escudo é desenhado nas cores do clube, com a sigla.
+// Escudos em site/img/escudos (miniaturas da Wikipedia/Wikimedia Commons).
 const CLUBES = [
   // Série A
   ['athletico-pr', 'Athletico-PR', 'CAP', 'A', '#C8102E', '#000000', '#FFFFFF'],
@@ -54,15 +54,11 @@ function esc(v) {
   return String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
-// Escudo em SVG: formato de escudo na cor do clube, faixa na segunda cor e a sigla
+// Escudo oficial (imagem da Wikipedia/Wikimedia Commons, 128 px, em img/escudos/<codigo>.png)
 export function escudo(codigo, tamanho = 28) {
   const c = clube(codigo);
   if (!c) return '';
-  return `<svg class="escudo" width="${tamanho}" height="${Math.round(tamanho * 1.15)}" viewBox="0 0 40 46" role="img" aria-label="Escudo ${esc(c.nome)}">
-    <path d="M3 3h34v18c0 11-8 18-17 22C11 39 3 32 3 21z" fill="${c.fundo}" stroke="#111" stroke-width="2"/>
-    <path d="M4 15h32v7H4z" fill="${c.faixa}" opacity=".9"/>
-    <text x="20" y="32" text-anchor="middle" font-family="Arial, sans-serif" font-weight="700" font-size="10" fill="${c.texto}" stroke="${c.fundo}" stroke-width=".6" paint-order="stroke">${esc(c.sigla)}</text>
-  </svg>`;
+  return `<img class="escudo" src="img/escudos/${c.codigo}.png" alt="Escudo ${esc(c.nome)}" width="${tamanho}" height="${tamanho}" loading="lazy">`;
 }
 
 // Nome + escudo, para a ficha e a conta
