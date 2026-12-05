@@ -3,7 +3,10 @@ name: Publicar site
 on:
   push:
     branches: [main]
-    paths: ['site/**', '.github/workflows/publicar.yml']
+    paths: ['site/**', 'scripts/previa_link.py', '.github/workflows/publicar.yml']
+  # De hora em hora: atualiza a prévia do link (WhatsApp) quando sai súmula nova
+  schedule:
+    - cron: '23 * * * *'
   workflow_dispatch:
 
 permissions:
@@ -24,9 +27,24 @@ jobs:
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
+      - name: Prévia do link com o último resultado
+        id: previa
+        run: |
+          pip install --quiet pillow
+          python scripts/previa_link.py site/index.html
+          # Na rodada de hora em hora, só publica se a prévia mudou
+          if [ "${{ github.event_name }}" = "schedule" ] &&              [ "$(curl -fsS https://brilhosfc.github.io/ | grep -E 'og:(title|description|image)')" = "$(grep -E 'og:(title|description|image)' site/index.html)" ]; then
+            echo "Prévia igual à publicada; nada a fazer."
+            echo "publicar=nao" >> "$GITHUB_OUTPUT"
+          else
+            echo "publicar=sim" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/configure-pages@v6
+        if: steps.previa.outputs.publicar == 'sim'
       - uses: actions/upload-pages-artifact@v5
+        if: steps.previa.outputs.publicar == 'sim'
         with:
           path: site
       - id: deploy
+        if: steps.previa.outputs.publicar == 'sim'
         uses: actions/deploy-pages@v5
